@@ -1,0 +1,95 @@
+---
+title: "Upgrading to the release with license keys"
+sidebarTitle: "Upgrading: license keys"
+description: "What changes when a self-hosted PipesHub install upgrades to the release that checks license keys: the 21-day grace period, the notices, installing a key, and the rule for rolling back"
+icon: "key"
+---
+
+{/* Name the release here once its version number is set, and link its release notes. */}
+
+This release adds a license check. **Permission sync**, which copies who can see what from each source, now needs a license key in production. Without one, a company-wide connector that reads access from its source is visible only to the person who set it up. [Editions and license keys](/editions) explains what does and does not need a key.
+
+Read this page before you upgrade if your install has company-wide connectors such as Google Drive, SharePoint, Confluence, Jira or Slack, or if more than 5 people have connected the same source as a personal connector.
+
+## What happens when you upgrade
+
+- **Nothing changes on the day you upgrade.** If your install already uses permission sync when it first starts on this release, it gets a **21-day grace period**, counted from that first start. Each install's grace period starts on its own upgrade day, so an install that upgrades later keeps permission sync for longer. The grace period works offline.
+- **During the grace period**, everything works as before. Admins are reminded to install a key.
+- **When the grace period ends without a key**, each company-wide connector that reads access from its source is limited to the person who set it up. Storage, database, web and RSS connectors stay open to everyone. Personal connectors and shared collections are not affected.
+- **Nothing is deleted** at any point. Installing a key brings access back after one full sync of each connector.
+
+An install that does not use permission sync when it upgrades gets no grace period, because nothing it uses changes. Adding such connectors later does not start one: install a key first.
+
+## Before you upgrade
+
+<Steps>
+  <Step title="Back up">
+    Follow [Backup and restore](/deployment/backup-restore) and keep `.env` with the backup.
+  </Step>
+  <Step title="Check FRONTEND_PUBLIC_URL">
+    A paid key works only on the web address it was issued for, and that address must match `FRONTEND_PUBLIC_URL` (scheme, host and port). Make sure `FRONTEND_PUBLIC_URL` is the address your users open before you ask for a key. See [Environment variables](/deployment/environment-variables#core).
+  </Step>
+  <Step title="Set up email">
+    The grace-period reminders are emailed to admins. They are sent only if [SMTP](/smtp) is set up. Without it, admins see the reminders only in the app.
+  </Step>
+  <Step title="Tell your users">
+    If you won't have a key before the grace period ends, people other than each connector's creator will stop finding that connector's content. Let them know before it happens.
+  </Step>
+</Steps>
+
+## Upgrade
+
+Upgrade the same way as any other release. The commands for Docker Compose and Kubernetes are in [Upgrading to 1.0](/deployment/upgrade-to-1-0#upgrade); use this release's version as the tag.
+
+## After you upgrade
+
+### Check the License page
+
+Go to **Workspace settings → License**. If the install got a grace period, the page shows the date permission sync stays on until. Two links help you get a key:
+
+- **Get a trial key** opens PipesHub's key site for a 14-day trial key.
+- **Request a 14-day extension** asks for one extension of the grace period. It is shown only while the grace period runs.
+
+To buy a key, or for a key for an install that can't reach the key site, [contact us](/contact-us). Install any key by pasting it or uploading the file on the same page. See [Installing a key](/editions#installing-a-key).
+
+### Notices during the grace period
+
+- **Admins** see a banner with a countdown. Dismissing it hides it until the next reminder: at **14, 7, 3 and 1 days** before the end, it comes back.
+- **Admins are emailed** once at each of those points, if SMTP is set up.
+- **Each affected connector** shows a **Will be limited** badge, with the date.
+- **The server log** says at startup when the grace period ends.
+
+### If the grace period ends without a key
+
+Each affected connector is limited at the start of its next sync, or when PipesHub restarts. Admins then see a banner with the number of limited connectors, each connector shows a **Limited** badge, and other people see a note that some company sources are not in their results right now.
+
+The connectors keep syncing content. Records, links and settings are kept. Install a key at any time: PipesHub then runs a full sync of each limited connector, and its access comes back when that sync finishes. While it runs, admins and affected people see a **Restoring access** notice. See [Access comes back after a full sync](/editions#access-comes-back-after-a-full-sync).
+
+### Personal connectors over the limit
+
+Without a key, at most 5 people can connect the same source as a personal connector. If more already have, their connectors keep working, but nobody new can add one for that source until the count drops or a key is installed. Local folders and local repositories are not counted.
+
+### Service agents
+
+Without a key, a service agent that searches as the person who made it may use only storage, database, web and RSS connectors. Such an agent with other company-wide connectors keeps running, but searches only its open sources, and can't be saved with the others until a key is installed or the agent is bound to a service account. See [Agents](/editions#agents).
+
+## Rolling back
+
+<Warning>
+  **After rolling back to a release before this one, run a full sync of every connector before people use PipesHub again.**
+</Warning>
+
+Older releases don't know about connector limits. They show each connector to the people its last stored access allows. If permission sync was off for a while, that stored access may be out of date:
+
+- People removed in the source during that time may still have access.
+- Documents first synced during that time have no access copied from their source.
+
+A full sync of each connector rewrites that access from the source. Wait until every full sync has finished, then let people sign in again.
+
+On Docker Compose, move to the earlier version with `./install.sh --upgrade --version <tag>`, as described in [Upgrading to 1.0](/deployment/upgrade-to-1-0#docker-compose).
+
+## Related
+
+- [Editions and license keys](/editions)
+- [Backup and restore](/deployment/backup-restore)
+- [Environment variables](/deployment/environment-variables)

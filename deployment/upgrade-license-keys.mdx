@@ -86,7 +86,12 @@ Older releases don't know about connector limits. They show each connector to th
 
 A full sync of each connector rewrites that access from the source. Wait until every full sync has finished, then let people sign in again.
 
-On Docker Compose, move to the earlier version with `./install.sh --upgrade --version <tag>`, as described in [Upgrading to 1.0](/deployment/upgrade-to-1-0#docker-compose).
+How you roll back depends on the release you go back to:
+
+- **1.0 or later.** On Docker Compose, move to that version with `./install.sh --upgrade --version <tag>`, as described in [Upgrading to 1.0](/deployment/upgrade-to-1-0#docker-compose). Your data stays in place.
+- **Before 1.0.** Changing the version is not enough, because releases before 1.0 can't read the graph that 1.0 migrated. Restore the backup you took before upgrading to 1.0, and on ArangoDB do the data cleanup too. Both steps are in [Rolling back](/deployment/upgrade-to-1-0#rolling-back) on the 1.0 upgrade page.
+
+Either way, run the full sync of every connector before people use PipesHub again.
 
 ## Related
 

@@ -1,14 +1,14 @@
 ---
-title: "Use PipesHub in Claude Code, Codex and Cursor"
-description: "Install the PipesHub plugin in your coding agent and connect it to PipesHub Cloud or your own PipesHub server"
+title: "Use PipesHub in Claude Code, Cursor and Codex"
+description: "Install the PipesHub plugin in Claude Code or Cursor, connect Codex with the pipeshub CLI, and point them at PipesHub Cloud or your own PipesHub server"
 icon: "plug"
 ---
 
-There are three thin plugins, all in the `pipeshub-ai/mcp-server` repository. Each one adds the PipesHub MCP server and the PipesHub skill to your coding agent, so the agent can search and cite your team's documents, tickets and chat.
+There are two thin plugins, both in the `pipeshub-ai/mcp-server` repository, for Claude Code and Cursor. Each one adds the PipesHub MCP server and the PipesHub skill to your coding agent, so the agent can search and cite your team's documents, tickets and chat. There is no Codex plugin; Codex connects through the `pipeshub` CLI instead.
 
 | | Claude Code | Codex CLI | Cursor |
 | --- | --- | --- | --- |
-| Install | `claude plugin marketplace add pipeshub-ai/mcp-server`, then `claude plugin install pipeshub@pipeshub` | `codex plugin marketplace add pipeshub-ai/mcp-server`, then open `/plugins` in Codex and install **PipesHub** | A team admin imports the repository as a team marketplace; see [Cursor](/mcp/cursor#plugin) |
+| Install | `claude plugin marketplace add pipeshub-ai/mcp-server`, then `claude plugin install pipeshub@pipeshub` | No plugin: `npm i -g @pipeshub-ai/mcp` (see [pipeshub CLI](/mcp/cli)) | A team admin imports the repository as a team marketplace; see [Cursor](/mcp/cursor#plugin) |
 | Connect to PipesHub Cloud or your own server | `/pipeshub:setup cloud` (a personal access token in `PIPESHUB_MCP_TOKEN`) | `pipeshub login`, then `pipeshub mcp install --client codex` | Set **PipesHub MCP URL**, then click **Authenticate** (OAuth). The `setup` command walks you through it |
 
 ## Local mode and indexing
@@ -36,9 +36,7 @@ The plugin reads `PIPESHUB_MCP_TOKEN` from your shell. For your own server it al
 
 ## Codex CLI
 
-Codex installs the plugin from the repository's marketplace file. It adds the PipesHub skill and a `pipeshub` MCP server at `http://localhost:3000/mcp`, which is the address of a PipesHub you run on this computer with Docker.
-
-For PipesHub Cloud or your company's server, run `pipeshub mcp install --client codex` (see [Codex CLI](/mcp/codex)). The `pipeshub` entry it writes to `~/.codex/config.toml` replaces the plugin's entry.
+There is no PipesHub plugin for Codex. Run `pipeshub login`, then `pipeshub mcp install --client codex`, which adds a `pipeshub` MCP server to `~/.codex/config.toml` for PipesHub Cloud or your own server (add `--url <origin>` to `pipeshub login` for your own server). See [Codex CLI](/mcp/codex).
 
 ## Cursor
 

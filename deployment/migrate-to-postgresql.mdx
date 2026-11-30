@@ -299,10 +299,11 @@ scripts/migrate-to-postgres.sh --close-login
 
 The script opens the import login, stops the API (not with `--online`), rolls back, gives the API's MongoDB user back the write roles the switch took, and closes the login. If a role cannot be given back, the report's message gives the `grantRolesToUser` command to run before you start the API. A rollback that cannot verify its copy refuses and leaves PostgreSQL the store. When an online rollback does not complete, the login stays open, because the reverse follower still writes as it. Close it later with `scripts/migrate-to-postgres.sh --close-login`.
 
-Then start the API on MongoDB, without the document-store override, and remove `docker-compose.postgres-docstore.yml` from `PIPESHUB_COMPOSE_OVERRIDES` in `.env`:
+Then start the API on MongoDB, without the document-store override, and remove `docker-compose.postgres-docstore.yml` from `PIPESHUB_COMPOSE_OVERRIDES` in `.env`. Keep every other override file you use, such as `docker-compose.mongo-app-user.yml`, so the API does not come back on MongoDB's administrator login:
 
 ```bash
-docker compose up -d pipeshub-ai
+docker compose -f docker-compose.yml -f docker-compose.mongo-app-user.yml up -d pipeshub-ai   # with the API's own MongoDB user
+docker compose -f docker-compose.yml up -d pipeshub-ai                                        # without it
 ```
 
 To move again later, empty the earlier copy first with `scripts/migrate-to-postgres.sh --reset`. Otherwise preflight refuses with `target_not_empty`.

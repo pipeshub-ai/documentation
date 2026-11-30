@@ -12,7 +12,7 @@ Records that were synced **before** you upgraded do not have them yet. The `kg_r
 
 ## When to run it
 
-Run it once per organisation after upgrading to a version that has record authorship. Until then, older records are not reachable from the people they involve.
+Run it once after upgrading to a version that has record authorship. Until then, older records are not reachable from the people they involve.
 
 ## What it does
 
@@ -32,7 +32,13 @@ From the directory that holds your Compose files, run the dry run first:
 docker compose exec -w /app/python pipeshub-ai python -m app.scripts.kg_record_people backfill --org <ORG_ID>
 ```
 
-Replace `<ORG_ID>` with your organisation's id. If the counts look right, write the links:
+Replace `<ORG_ID>` with your organisation's id. It is the `_id` field of `GET /api/v1/org`, which you can call with a [personal access token](/developer/personal-access-tokens) that has the `org:read` scope:
+
+```bash
+curl -s -H "Authorization: Bearer $PIPESHUB_TOKEN" http://localhost:3000/api/v1/org
+```
+
+If the counts look right, write the links:
 
 ```bash
 docker compose exec -w /app/python pipeshub-ai python -m app.scripts.kg_record_people backfill --org <ORG_ID> --apply

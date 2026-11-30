@@ -18,8 +18,8 @@ The migration tool ships in the PipesHub image as `node /app/backend/dist/script
 
 | | Offline move | Online move |
 |---|---|---|
-| MongoDB | Any | A replica set (the move follows MongoDB's change stream). On Docker Compose, an override file provides one |
-| Downtime | The API is stopped while the data is copied and checked | MongoDB and the API restart once at the start, and writes pause for a few minutes during the switch |
+| MongoDB | Any | A replica set (the move follows MongoDB's change stream). On Docker Compose, the bundled MongoDB already runs as the one-member replica set `rs0` |
+| Downtime | The API is stopped while the data is copied and checked | The API restarts once at the start, and writes pause for a few minutes during the switch |
 | Comparison before you switch | The tool checks every copied document | The API also runs in shadow mode (`DOC_STORE=shadow`) and compares real reads |
 | Compose command | `scripts/migrate-to-postgres.sh --offline` | `scripts/migrate-to-postgres.sh --online`, then `cutover` |
 
@@ -153,14 +153,12 @@ Two entries are expected at this point:
     Go on to step 6.
   </Tab>
   <Tab title="Online move">
-    On Docker Compose, the online move needs two override files from the checkout:
-    - `docker-compose.mongo-replica-set.yml` runs MongoDB as a one-member replica set;
-    - `docker-compose.docstore-shadow.yml` runs the API in shadow mode with the write fence on (step 5).
+    On Docker Compose, the online move needs the override file `docker-compose.docstore-shadow.yml` from the checkout. It runs the API in shadow mode with the write fence on (step 5). MongoDB needs no override: the base Compose file already runs it as the replica set `rs0`.
 
-    List both in `PIPESHUB_COMPOSE_OVERRIDES` in `.env`, after any files already there:
+    Add it to `PIPESHUB_COMPOSE_OVERRIDES` in `.env`, after any files already there:
 
     ```bash
-    PIPESHUB_COMPOSE_OVERRIDES=docker-compose.mongo-replica-set.yml:docker-compose.docstore-shadow.yml
+    PIPESHUB_COMPOSE_OVERRIDES=docker-compose.docstore-shadow.yml
     ```
 
     Then run:
@@ -169,11 +167,9 @@ Two entries are expected at this point:
     scripts/migrate-to-postgres.sh --online
     ```
 
-    The script refuses, and names what is missing, if either file is not listed. Otherwise it does the following, in order:
-    1. Writes the replica set's key file in MongoDB's data volume. The file is readable only by MongoDB and is never printed.
-    2. Restarts MongoDB as a replica set and starts the replica set.
-    3. Restarts the API in shadow mode.
-    4. Opens the import login, runs the preflight, then copies, catches up and checks while the API keeps running.
+    The script refuses, and names what is missing, if the file is not listed. Otherwise it does the following, in order:
+    1. Restarts the API in shadow mode.
+    2. Opens the import login, runs the preflight, then copies, catches up and checks while the API keeps running.
 
     The copy ends in `"stage": "online_ready"`. The script then keeps the follower running in the foreground. It applies every MongoDB change to PostgreSQL, so the copy stays a second or two behind. Leave it running until after the switch in step 6, and run the next commands in a second terminal. Ctrl+C stops the follower. The import login stays open, because the switch and the rollback still write as it.
   </Tab>
@@ -251,16 +247,16 @@ A clean shadow run and a clean `verify --incremental` are what the switch asks y
 
     When it reports `"stage": "done"`:
     1. Stop the follower with Ctrl+C.
-    2. In `PIPESHUB_COMPOSE_OVERRIDES`, replace the shadow override with the document-store override, keeping the replica set:
+    2. In `PIPESHUB_COMPOSE_OVERRIDES`, replace the shadow override with the document-store override:
 
        ```bash
-       PIPESHUB_COMPOSE_OVERRIDES=docker-compose.mongo-replica-set.yml:docker-compose.postgres-docstore.yml
+       PIPESHUB_COMPOSE_OVERRIDES=docker-compose.postgres-docstore.yml
        ```
 
-    3. Restart the API on PostgreSQL. List every override file, so MongoDB stays a replica set:
+    3. Restart the API on PostgreSQL:
 
        ```bash
-       docker compose -f docker-compose.yml -f docker-compose.mongo-replica-set.yml -f docker-compose.postgres-docstore.yml up -d pipeshub-ai
+       docker compose -f docker-compose.yml -f docker-compose.postgres-docstore.yml up -d pipeshub-ai
        ```
 
     4. Start the reverse follower. It writes every PostgreSQL change back to MongoDB, so an online rollback stays possible. Ctrl+C stops it.
@@ -306,8 +302,7 @@ The script opens the import login, stops the API (not with `--online`), rolls ba
 Then start the API on MongoDB, without the document-store override, and remove `docker-compose.postgres-docstore.yml` from `PIPESHUB_COMPOSE_OVERRIDES` in `.env`:
 
 ```bash
-docker compose up -d pipeshub-ai                                               # after an offline move
-docker compose -f docker-compose.yml -f docker-compose.mongo-replica-set.yml up -d pipeshub-ai   # after an online move
+docker compose up -d pipeshub-ai
 ```
 
 To move again later, empty the earlier copy first with `scripts/migrate-to-postgres.sh --reset`. Otherwise preflight refuses with `target_not_empty`.
@@ -328,7 +323,7 @@ PipesHub can also keep its configuration, message queue, graph and search vector
 ## Known limits
 
 - On the PostgreSQL message broker (`MESSAGE_BROKER=postgres`), stored-record retention stays paused: documents that later writes replaced are not purged yet. This will change in a future release.
-- On Docker Compose, the online move restarts MongoDB, as a replica set, and the API, in shadow mode, once at the start. Each restart is a short interruption.
+- On Docker Compose, the online move restarts the API, in shadow mode, once at the start. The restart is a short interruption.
 - Shadow mode compares a sample of the API's reads, and only while the API is not inside a write transaction. It never compares writes. `verify` is the full check.
 - Some differences between the stores are expected, and the tool accounts for them:
   - the U+0000 character, which PostgreSQL text cannot hold, is removed;

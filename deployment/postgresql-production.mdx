@@ -17,7 +17,7 @@ cd deployment/docker-compose
 PIPESHUB_COMPOSE_OVERRIDES=docker-compose.postgres-only.yml ./install.sh
 ```
 
-The installer writes a random password for every database login into `.env`, and saves the override so that `--stop`, `--upgrade` and `--uninstall` keep using it. The stack starts in this order: `postgres`, then `pgbouncer` (the connection pooler), then `pipeshub-migrate` (applies the database schema and must exit `0`), then the two maintenance workers `pipeshub-placement` and `pipeshub-fold`, and the app.
+The installer writes a random password for each service's database login into `.env` (the optional monitoring login is the exception, see [Monitoring](#monitoring)), and saves the override so that `--stop`, `--upgrade` and `--uninstall` keep using it. The stack starts in this order: `postgres`, then `pgbouncer` (the connection pooler), then `pipeshub-migrate` (applies the database schema and must exit `0`), then the two maintenance workers `pipeshub-placement` and `pipeshub-fold`, and the app.
 
 <Note>
 This stack is for **new** installs. An install that already runs MongoDB, Qdrant, Redis or Neo4j keeps them: the override copies no data. The [Compose PostgreSQL README](https://github.com/pipeshub-ai/pipeshub-ai/blob/main/deployment/docker-compose/postgres/README.md) describes every service and setting.
@@ -60,13 +60,15 @@ What we tested with:
 
 So for a large install, give PostgreSQL more memory, or expect slower Knowledge Hub views. Search vectors also need memory to build their index: building the index for 4.7 million chunks needed about 4.45 GB of `maintenance_work_mem`. With 4 GB it spilled to disk and took 25-29 minutes; set it to about 1 GB per million chunks if you have the memory.
 
-On Docker Compose, set the container's memory and `shared_buffers` in `.env`, then run `./install.sh` again (a value you set is kept across `--reconfigure` and `--upgrade`):
+On Docker Compose, set the container's memory and `shared_buffers` in `.env`, then run `./install.sh` again:
 
 ```bash
 PG_MEMORY_LIMIT=16G      # the postgres container's memory limit (default 4G)
 PG_SHARED_BUFFERS=4GB    # about a quarter of PG_MEMORY_LIMIT (default 1GB)
 PG_SHM=2g                # /dev/shm for parallel index builds (default 1g)
 ```
+
+`./install.sh` and `./install.sh --upgrade` reuse `.env` and keep these values. `./install.sh --reconfigure` writes a new `.env` without them, and PostgreSQL falls back to the defaults. After a `--reconfigure`, add them again, or keep them in a file and name it when you reconfigure (`PIPESHUB_ENV_EXTRA=pg-extra.env ./install.sh --reconfigure`): the installer adds that file's lines to the `.env` it writes.
 
 Set the others once with `ALTER SYSTEM` as the administrator. They are stored in the data volume and survive restarts:
 
@@ -149,7 +151,7 @@ A release can bring a new revision of the PostgreSQL image (the tag `pipeshubai/
 
 ## Backups and point-in-time restore
 
-Turn on continuous backups with `docker-compose.postgres-backup.yml`: a scheduled backup plus every change archived as it happens, so you can restore the database to any moment the backups cover. Set it up as described in [PostgreSQL backups and point-in-time restore](/deployment/postgresql-backup), and send the backups off the machine.
+Turn on continuous backups with `docker-compose.postgres-backup.yml`: a scheduled backup plus every change archived as it happens, so you can restore the database to any moment the backups cover. Set it up as described in the [Compose PostgreSQL README](https://github.com/pipeshub-ai/pipeshub-ai/blob/main/deployment/docker-compose/postgres/README.md#backups-and-point-in-time-restore-docker-composepostgres-backupyml), and send the backups off the machine.
 
 The backup service publishes metrics on port 9188 (see [Monitoring](#monitoring)), and the [backup alerts](#alerts) fire when backups fail, fall behind their schedule, or leave a gap in the archived WAL.
 
@@ -167,11 +169,11 @@ PipesHub ships three Prometheus scrape targets for the PostgreSQL stack, and ale
 
 All three ports are published on `127.0.0.1` only, and the metrics are served over plain HTTP without authentication. To let a Prometheus on another host reach them, set `PG_METRICS_BIND` in `.env` to an address on a private network. `PG_EXPORTER_PORT`, `PGBOUNCER_EXPORTER_PORT` and `PG_BACKUP_EXPORTER_PORT` change the host ports.
 
-The two exporters log in as `pipeshub_monitor`, a login that reads PostgreSQL's statistics and no data. The installer generates its password (`PG_MONITOR_PASSWORD`) with the other database passwords and writes it to `.env`. An `.env` written by an older installer gets the password once, the next time you run `./install.sh` (also with `--upgrade`); a value already in `.env` is kept. The `postgres` service creates the login the next time it starts.
+The two exporters log in as `pipeshub_monitor`, a login that reads PostgreSQL's statistics and no data. The installer does not generate its password: set `PG_MONITOR_PASSWORD` in `.env` yourself, to a long random value (for example the output of `openssl rand -hex 24`). Without it the `postgres` service creates no monitoring login, the exporters cannot sign in, and `PostgresDown` and `PgBouncerDown` fire. The `postgres` service creates the login the next time it starts. Like the memory settings above, `--reconfigure` drops `PG_MONITOR_PASSWORD` from `.env`, so set it again afterwards (or keep it in your `PIPESHUB_ENV_EXTRA` file).
 
 <Steps>
   <Step title="Turn the exporters on">
-    Add `postgres-metrics` to `COMPOSE_PROFILES` in `.env` and run `./install.sh` again.
+    Set `PG_MONITOR_PASSWORD` in `.env` (see above), add `postgres-metrics` to `COMPOSE_PROFILES`, and run `./install.sh` again.
   </Step>
   <Step title="Turn backups on">
     The `pg-backup` target and the backup alerts come with `docker-compose.postgres-backup.yml`. Without it, no backup is taken, and the `PgBackupMetricsMissing` alert says so.

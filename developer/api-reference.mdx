@@ -158,13 +158,14 @@ while True:
         params["cursor"] = pagination["next_cursor"]
     else:
         # No cursor: this listing pages by number. Past page 50 the server returns 400.
-        params["page"] = pagination["page"] + 1
+        params["page"] += 1
 
 total = pagination.get("total", 0)
-print(f"{total:,}+" if pagination.get("total_capped") else f"{total:,}", "children")
+if pagination.get("total_capped") is False:
+    print(f"{total:,} children")
+else:  # capped, or an older server that does not say
+    print(f"at least {total:,} children")
 ```
-
-The [MCP server's](/mcp/tools) `pipeshub_get_record_content` tool pages the same way in `mode: "navigate"`: pass the `cursor` its `Next:` line names.
 
 ## Service APIs
 

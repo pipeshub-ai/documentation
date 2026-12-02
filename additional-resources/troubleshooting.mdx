@@ -77,6 +77,25 @@ Replace `3000` with your `APP_PORT` if you changed it.
     Do not delete the MongoDB volume to fix this. That destroys your data and does not fix the cause.
   </Accordion>
 
+  <Accordion title="Redis will not start: &quot;Bad file format reading the append only file&quot;">
+    Redis records every change in an append-only log. If the machine loses power or crashes while Redis is writing, the last entry can be left damaged, and Redis then refuses to start. The installer reports `container pipeshub-ai-redis-1 is unhealthy`.
+
+    The installer detects this and offers to repair it: it copies the log to the `backups` folder next to `install.sh`, then cuts the damaged entry at the end. Only that entry is lost. Run `./install.sh` without `--yes`, because the repair removes data and `--yes` never does it.
+
+    To repair it by hand, run these from the folder that holds `install.sh`. If you set a different project name with `PIPESHUB_PROJECT`, use it in place of `pipeshub-ai`.
+
+    ```bash
+    docker stop pipeshub-ai-redis-1
+    docker run --rm -v pipeshub-ai_redis_data:/data:ro --entrypoint tar redis:7.4.12-bookworm -C /data -cf - appendonlydir > redis-log-backup.tar
+    docker run --rm -it -v pipeshub-ai_redis_data:/data --entrypoint redis-check-aof redis:7.4.12-bookworm --fix /data/appendonlydir/appendonly.aof.manifest
+    ./install.sh
+    ```
+
+    `redis-check-aof` says how many bytes it will cut and asks before it does. If that is more than a small part of the file, the damage is not just a torn last entry; keep the backup and ask for help before you go on.
+
+    Do not delete the Redis volume to fix this. On most installs Redis also holds PipesHub's settings, so deleting it loses them.
+  </Accordion>
+
   <Accordion title="Port 3000 is already in use">
     The installer moves to the next free port and prints the one it chose. To pick one yourself, set `PIPESHUB_PORT`.
   </Accordion>

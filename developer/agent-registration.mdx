@@ -4,17 +4,13 @@ description: "Let an agent get a token for a person from their email alone: the 
 icon: "user-robot"
 ---
 
-<Warning>
-  Not released yet. Agent sign-up is merged into PipesHub but is not in a release: the latest release, v1.0.0, does not contain it.
-</Warning>
-
 Agent sign-up is the `service_auth` registration of the [auth.md](https://github.com/workos/auth.md) convention. An agent that knows only a person's email address can ask PipesHub for a token that acts as that person. The person signs in, checks a code, and approves. Nothing creates a user: the person must already have an account.
 
 For a single user's own client, a [personal access token](/developer/personal-access-tokens) is simpler. Use this flow when an agent has to start from an email address.
 
 ## When it is on
 
-Agent sign-up is on exactly when device login is on. Device login is on unless the server sets `PIPESHUB_ENABLE_DEVICE_GRANT=false`. It also needs the built-in `pipeshub-agent` OAuth app, which the server creates on first use.
+Agent sign-up is on exactly when device login is on. Device login is on unless the server sets `PIPESHUB_ENABLE_DEVICE_GRANT=false`. It also needs the built-in `pipeshub-agent` OAuth app, which the server creates on first use once it has an organization and `MCP_SCOPES` allows at least one agent scope. Until then there is no `agent_auth` block and registration answers `service_auth_not_enabled`.
 
 When it is off, `POST /api/v1/agent/identity` answers `service_auth_not_enabled`.
 
@@ -120,9 +116,9 @@ Every error is HTTP 400 with an `error` field.
 | --- | --- |
 | `authorization_pending` | The person has not approved yet. Keep polling. |
 | `slow_down` | You polled sooner than every 5 seconds. Wait longer. |
-| `expired_token` | The 24-hour claim window closed, or the claim token is unknown. Register again. |
+| `expired_token` | The 24-hour claim window closed, five wrong codes closed the registration, or the claim token is unknown. Register again. |
 | `access_denied` | The person denied or revoked this registration, or the approving account no longer exists. Stop. |
-| `invalid_grant` | The claim token was already used, or the assertion is invalid, expired, or its registration is not active. |
+| `invalid_grant` | The claim token was already used; the assertion is invalid or expired; its registration is not active; the approving account no longer exists; or none of the approved scopes are still allowed. |
 
 ## Lifetimes and limits
 
@@ -135,7 +131,7 @@ Every error is HTTP 400 with an `error` field.
 | Access token | 1 hour (the built-in app's default) |
 | Identity assertion | 30 days |
 
-A claim token works once. After it has issued a token, polling again answers `invalid_grant`. The fifth wrong code closes the whole registration, so the agent must register again. If the 10-minute code lapses while the 24-hour window is still open, the agent can start a new attempt with `POST /api/v1/agent/identity/claim`, sending `claim_token` and `email`. It returns a fresh `claim_attempt` with a new code and link. It answers `invalid_claim_token` when the token is wrong for that email, `claimed_or_in_flight` when the registration was already claimed, and `claim_expired` when the window has closed.
+A claim token works once. After it has issued a token, polling again answers `invalid_grant`. The fifth wrong code closes the whole registration, so the agent must register again. If the 10-minute code lapses while the 24-hour window is still open, the agent can start a new attempt with `POST /api/v1/agent/identity/claim`, sending `claim_token` and `email`. It returns a fresh `claim_attempt` with a new code and link. It answers `invalid_claim_token` (HTTP 400) when the token is unknown, wrong for that email, or its registration was denied or revoked; `claimed_or_in_flight` (HTTP 400) when the registration was already claimed; and `claim_expired` (HTTP 410) when the window has closed or five wrong codes closed it. The registration endpoints use the same `{error, error_description}` shape as the token endpoint, but not always HTTP 400: `claim_expired` is 410 and `access_denied` is 403.
 
 ## Scopes
 
@@ -155,7 +151,7 @@ A missing or malformed `login_hint` answers `invalid_request`.
 
 ## Where a person sees and revokes agent sign-ins
 
-In **Workspace → Developer settings → Personal access tokens**, the **Agent sign-ins** list shows each agent the person approved. **Revoke** stops it getting new access. Revoking marks the registration revoked, so its assertion no longer works. This page does not promise that an access token already issued stops at once; it expires after its hour.
+In **Workspace → Developer settings → Personal access tokens**, the **Agent sign-ins** list shows each agent the person approved, once there is at least one. Each row shows only the registration id (`reg_…`) and the approval date, so an agent should tell the person its `registration_id`. **Revoke** stops it getting new access. Revoking marks the registration revoked, so its assertion no longer works. This page does not promise that an access token already issued stops at once; it expires after its hour.
 
 An agent can also end its own sign-in by sending the assertion, or an access token it was issued, as `token` to `POST /api/v1/oauth2/revoke` with no `client_id`.
 

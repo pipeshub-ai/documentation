@@ -1,0 +1,157 @@
+---
+title: "Editions and license keys"
+description: "What PipesHub does with and without a license key: permission sync, which connectors stay open to everyone, personal connectors, agents, trials and user counts"
+icon: "key"
+---
+
+PipesHub is open source under the Apache License 2.0. A few features live in folders named `ee` and are under the **PipesHub Enterprise License** instead. The main one is **permission sync**: copying who can see what from each source, so that every person sees in PipesHub only what they can open in the source itself.
+
+You can read, run and change that code for free to develop, test, evaluate or build a prototype. Running it in production needs a **license key**: a small signed file that an admin installs on the **License** page. Everything else in PipesHub works the same with or without a key.
+
+The `NOTICE` file in the [PipesHub repository](https://github.com/pipeshub-ai/pipeshub-ai) says which files are under which license.
+
+## Two kinds of connector
+
+This page uses two terms from [Connectors](/connectors/overview):
+
+- A **company-wide connector** is one an admin sets up under **Workspace settings → Connectors**. It syncs a source for the whole organization.
+- A **personal connector** is one a person sets up under **Your connectors**. It syncs only that person's own account.
+
+## With and without a key
+
+| | Without a license key | With a license key |
+| --- | --- | --- |
+| Company-wide connectors that read access from their source (Google Drive, SharePoint, Confluence, Jira, Slack and most others) | Visible only to the person who set the connector up | Each person sees what the source lets them see |
+| Storage, database, web and RSS connectors | Open to the whole organization (see the note on SMB below) | Open to the whole organization (see the note on SMB below) |
+| Personal connectors | Visible only to their owner. Up to 5 people per source | Visible only to their owner. No limit on people |
+| Collections you share in PipesHub | Work as shared | Work as shared |
+| Service agents that search as their creator | May use only connectors a missing key doesn't limit: storage, database, web and RSS, plus Enterprise SMB in Active Directory mode | Unchanged |
+| Service agents bound to a service account | Unchanged | Unchanged |
+
+The rows are explained below.
+
+### Company-wide connectors that read access from their source
+
+Without a key, a company-wide connector that copies access from its source is limited to **the person who set it up**. Nobody else sees its content, its records or their titles. Admins are not let in either: an admin who did not create the connector does not see its content, because that could show private or confidential documents to people the source never allowed.
+
+The connector keeps syncing content while it is limited. It stops copying access changes from the source, and leaves the access it already holds as it was.
+
+**Nothing is deleted.** Records, links and settings stay where they are, so access can come back as soon as a key is installed. See [Installing a key](#installing-a-key).
+
+### Storage, database, web and RSS connectors
+
+These connectors copy no access from their source, so they stay open to everyone in the organization, with or without a key:
+
+- [Amazon S3](/connectors/s3/s3), [MinIO](/connectors/minio/minio), [Google Cloud Storage](/connectors/gcs/gcs), [Azure Blob Storage](/connectors/azure-blob/azure-blob) and [Azure Files](/connectors/azure-files/azure-files)
+- Network shares: [SMB](/connectors/smb/smb) and CIFS
+- Databases: [PostgreSQL](/connectors/postgres/postgres), [MariaDB](/connectors/mariadb/mariadb) and Snowflake
+- [Web](/connectors/web/web) and [RSS](/connectors/rss/rss)
+
+<Note>
+  **SMB in the Enterprise edition.** In the open-source build, the SMB and CIFS connectors copy no Windows permissions, so a company-wide one is open to everyone. The Enterprise edition's SMB connector can instead run in Active Directory mode, which keeps each file's and folder's Windows permissions. That mode does not depend on a license key: it works the same with or without one. See [Who can see the synced files?](/connectors/smb/smb#who-can-see-the-synced-files).
+</Note>
+
+### Personal connectors
+
+A personal connector is always visible only to its owner. It brings in everything its owner can open, including files other people shared with them. So without a key, **at most 5 people in one install can connect the same source** as a personal connector. Each person counts once per source.
+
+- Someone who already has a personal connector for a source can add another one for it.
+- An install that already has more than 5 people on one source keeps those connectors. New people are refused until the count is back under the limit or a key is installed.
+- [Local folders](/connectors/local-fs/local-fs), local repositories, and the storage, database, web and RSS connectors above are not counted.
+
+### Collections
+
+[Collections](/glossary#collections) are folders of files you upload yourself. Their access is set in PipesHub, not copied from a source, so sharing a collection with people or teams works the same with or without a key.
+
+### Agents
+
+A [service agent](/agent-guide/overview#agent-types) is shared with the whole organization and searches either as the person who made it, or as a service account an admin grants.
+
+- **A service agent that searches as its creator** would otherwise show everyone its creator's view of company-wide sources. Without a key, it may use only the connectors that a missing key does not limit: the storage, database, web and RSS connectors above, plus, in the Enterprise edition, SMB in Active Directory mode. Through that SMB connector the agent sees what its creator can open in the share. Saving such an agent with another company-wide connector is refused, with a message that says how to fix it. An agent that already has one keeps running, but searches only its permitted connectors.
+- **A service agent bound to a service account** keeps working. That account sees only what admins share with it.
+- **A user agent** searches as the person chatting with it, so it sees what that person sees.
+
+## Getting a key
+
+An admin installs and manages keys on **Workspace settings → License**.
+
+### Trial key
+
+When no key is in force, the License page shows **Get a trial key**. It opens PipesHub's key site with your install's web address filled in. A trial key lasts **14 days** and covers up to **100 users**. Each company can have one trial.
+
+### Development key
+
+A development key is free and is for development, testing and prototypes, **not for production**. It covers up to **10 users**, turns on the same features, and PipesHub shows a banner saying the install is not for production use. To ask for one, [contact us](/contact-us).
+
+### Paid key
+
+To buy a key, [contact us](/contact-us). A paid key is issued for **the web address your users open**, and works only where `FRONTEND_PUBLIC_URL` is that address (scheme, host and port). Set `FRONTEND_PUBLIC_URL` before you ask for a key; see [Environment variables](/deployment/environment-variables#core).
+
+A trial or development key may leave the web address out.
+
+## Installing a key
+
+<Steps>
+  <Step title="Open the License page">
+    Go to **Workspace settings → License**. Only admins can open it.
+  </Step>
+  <Step title="Paste or upload the key">
+    Under **Install a license key**, paste the contents of the key file, or click **Upload file**. Then click **Install key**. A newer key replaces the one in use.
+  </Step>
+  <Step title="Check the status">
+    The **Status** section shows the key's type, how many users it covers, when it ends, and whether **Permission sync** is on.
+  </Step>
+</Steps>
+
+If the page refuses the key, it says why. The usual reasons are a file that was changed after it was issued, and a key issued for a different web address.
+
+### Access comes back after a full sync
+
+When a key is installed on an install whose connectors are limited, PipesHub starts a **full sync** of each limited connector within about five minutes. A full sync reads the whole source again, rather than only what changed. Nobody needs to press **Sync**.
+
+Each connector's access comes back when **its** full sync finishes, because that sync is what rewrites who can see what from the source. Until then:
+
+- Admins see a **Restoring access** notice listing each connector and its progress.
+- Other people see a note that their results may be incomplete for now.
+- The connector shows a **Restoring access** badge.
+
+A connector that is turned off, or signed out of its source, runs its full sync once it is turned back on or signed in again. If a full sync ends without finishing, PipesHub tries again a few times. After that, start a full sync from the connector yourself.
+
+## When a key ends
+
+The License page shows **Ending soon** in the 7 days before a key ends. After its end date, a key keeps working for a few more days (its own grace period, shown on the License page as **Grace period ends**). After that its status is **Expired**, and the install works as if it had no key.
+
+When permission sync turns off, each company-wide connector that reads access from its source is limited to its creator at the start of its next sync, or when PipesHub restarts. Admins see a banner with the number of limited connectors, each one shows a **Limited** badge, and other people see a note that some company sources are not in their results right now. Nothing is deleted.
+
+Answers already given in a conversation stay in that conversation. New searches leave out the limited connectors.
+
+## More users than the key covers
+
+A key covers a number of users. People with an account count, including those invited who have not signed in yet. Removed people and service accounts do not count.
+
+If the install goes over that number:
+
+1. Admins see a banner with the user count and the date the 14 days end. New users can still be added for **14 days**.
+2. After 14 days, **no new users can be added**. Admins who invite someone, and people signing in for the first time, are told the license has no free seats.
+3. **Existing users keep working** the whole time.
+
+Removing users, or installing a key with more users, ends this. A key with unlimited users never limits them.
+
+## What the license check sends
+
+**The license check runs offline.** It reads the key on your server and sends nothing to PipesHub.
+
+The only time your install's details leave it for licensing is when an admin clicks **Get a trial key** or **Request a 14-day extension** on the License page. Those links open PipesHub's key site in the admin's browser. The link carries your install's web address and, for an extension, the date its grace period ends.
+
+So that the key site can offer an extension, an install answers one question without sign-in, at `GET /api/v1/license/grace`: when its upgrade grace period ends. The answer is that date, or empty, and nothing else.
+
+## Upgrading an existing install
+
+An install that already uses permission sync when it upgrades gets a **21-day grace period** before anything changes. See [Upgrading to the release with license keys](/deployment/upgrade-license-keys).
+
+## Related
+
+- [Upgrading to the release with license keys](/deployment/upgrade-license-keys)
+- [Connectors overview](/connectors/overview)
+- [Agents](/agent-guide/overview)
+- [Security and privacy](/security-and-privacy)

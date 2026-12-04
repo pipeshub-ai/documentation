@@ -142,20 +142,32 @@ Both methods accept the optional **GitLab Instance URL** for self-managed GitLab
 
 <Warning>
   <div className="text-lg font-semibold">
-    **Each user in your organization must set their email address to be publicly visible** in order for PipesHub to correctly assign permissions and make records accessible.
+    **PipesHub must be able to read each member's email address** to match them to a PipesHub account. A member whose email GitLab does not share is skipped and sees no records from this connector.
   </div>
 </Warning>
+
+GitLab hides most members' email addresses. It shares a member's address with the connector in
+these cases:
+
+| Case | Where | What each member needs to do |
+|------|-------|------------------------------|
+| The connector is authenticated as an **instance administrator** | Self-managed GitLab | Nothing |
+| The member is an **enterprise user** of your top-level group, and the connector is authenticated with the **Owner** role on that group | GitLab.com | Nothing |
+| The member has set a **public email** on their GitLab profile | Any instance | Set a public email (steps below) |
+
+A member who matches none of these is skipped. Each sync logs a
+`gitlab.users.skipped_without_email` warning with the number of members skipped.
 
 This is not required for the user who set up the connector: PipesHub matches that user through
 their PipesHub account email. It also does not apply to GitLab Personal, which syncs no GitLab
 users.
 
-**Why email visibility matters.** PipesHub uses email addresses to match GitLab users with their permissions. If a user's email is hidden:
+**Why the email matters.** PipesHub uses email addresses to match GitLab users with their permissions. If PipesHub cannot read a member's email:
 - PipesHub cannot identify the user when syncing permissions
 - Records will appear invisible to that user even if they have proper access in GitLab
 - The user won't be able to see any content they should have access to
 
-**How to configure email visibility.** Every user must complete these steps in their GitLab account:
+**How to set a public email.** When neither of the first two cases applies, every member must complete these steps in their GitLab account:
 
 1. Sign in to your GitLab account.
 2. Click on your **Profile picture** in the top right → Select **"Edit profile"**
@@ -187,7 +199,8 @@ users.
 </Warning>
 
 This is a per-user setting — administrators cannot change it for other users, so communicate the
-requirement to your team during the GitLab connector rollout.
+requirement to your team during the GitLab connector rollout. The email shown must match the
+address the member uses for PipesHub in every case above, not only for a public email.
 
 ### Generating Client ID and Secret
 
@@ -495,8 +508,10 @@ filter (one project per connector instance):
   indexed*)
 
 **A user sees no records even though they have GitLab access:**
-- Their GitLab **public email** is probably not set. Ask them to set it (see the email visibility
-  prerequisite above) — the next sync will grant their permissions automatically
+- GitLab probably does not share their email with the connector. Check for a
+  `gitlab.users.skipped_without_email` warning in the connector logs. Ask the user to set a public
+  email, or authenticate the connector as described in the email visibility prerequisite above.
+  The next sync will grant their permissions automatically
 - Their GitLab email must match their PipesHub account email
 - Guests (access level 10) can reach work items only, by design — not confidential work items,
   merge requests, or code. Planners (access level 15) also see confidential work items, but not
@@ -558,8 +573,11 @@ The connector automatically determines whether to perform a full or incremental 
    entities are walked — without this a connector targeting a few groups on a large instance
    would scan every group the account can see
 2. **Member fetch**: Retrieves group and project members with their access levels
-3. **Email enrichment**: Fetches each member's full profile to read their **public email**, then
-   matches it to a PipesHub account
+3. **Email enrichment**: Fetches the full profile of each member whose listing has no public
+   email. PipesHub uses the first address GitLab shares: the profile's public email, then the
+   profile's email (shown to an instance administrator), then the email from the member listing
+   (shown to a top-level group Owner for its enterprise users on GitLab.com). It matches that
+   address to a PipesHub account, and logs a warning with the count of members it skipped
 
 ### Project Synchronization
 
@@ -734,7 +752,7 @@ GitLab.
 
 A GitLab user is matched to a PipesHub account **by email address**, which is why the email
 visibility prerequisite in the Configuration Guide matters. A member whose email cannot be resolved
-gets no permission edge; once they make their email visible, the next sync grants their access
+gets no permission edge; once GitLab shares their email, the next sync grants their access
 automatically.
 
 If member enumeration fails for a project, the connector falls back to granting the connector

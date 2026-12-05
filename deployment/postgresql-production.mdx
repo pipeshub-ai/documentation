@@ -17,7 +17,7 @@ cd deployment/docker-compose
 PIPESHUB_COMPOSE_OVERRIDES=docker-compose.postgres-only.yml ./install.sh
 ```
 
-The installer writes a random password for each service's database login into `.env` (the optional monitoring login is the exception, see [Monitoring](#monitoring)), and saves the override so that `--stop`, `--upgrade` and `--uninstall` keep using it. The stack starts in this order: `postgres`, then `pgbouncer` (the connection pooler), then `pipeshub-migrate` (applies the database schema and must exit `0`), then the two maintenance workers `pipeshub-placement` and `pipeshub-fold`, and the app.
+The installer writes a random password for each service's database login into `.env`, including the login of the [metrics exporters](#monitoring), and saves the override so that `--stop`, `--upgrade` and `--uninstall` keep using it. The stack starts in this order: `postgres`, then `pgbouncer` (the connection pooler), then `pipeshub-migrate` (applies the database schema and must exit `0`), then the two maintenance workers `pipeshub-placement` and `pipeshub-fold`, and the app.
 
 <Note>
 This stack is for **new** installs. An install that already runs MongoDB, Qdrant, Redis or Neo4j keeps them: the override copies no data. The [Compose PostgreSQL README](https://github.com/pipeshub-ai/pipeshub-ai/blob/main/deployment/docker-compose/postgres/README.md) describes every service and setting.
@@ -27,7 +27,7 @@ This stack is for **new** installs. An install that already runs MongoDB, Qdrant
 
 - Give PostgreSQL the memory and disk for your data (see [Sizing](#sizing)). The Compose defaults (a 4 GB container with 1 GB of `shared_buffers`) suit a trial, not production.
 - Turn on [backups with point-in-time restore](#backups-and-point-in-time-restore), and back up `.env`.
-- Turn on the [metrics exporters](#monitoring) and load the [alert rules](#alerts).
+- Scrape the [metrics exporters](#monitoring) (on by default) and load the [alert rules](#alerts).
 - Keep enough free disk for the next upgrade (see [Upgrades](#upgrades)).
 
 ## Sizing
@@ -68,7 +68,7 @@ PG_SHARED_BUFFERS=4GB    # about a quarter of PG_MEMORY_LIMIT (default 1GB)
 PG_SHM=2g                # /dev/shm for parallel index builds (default 1g)
 ```
 
-`./install.sh` and `./install.sh --upgrade` reuse `.env` and keep these values. `./install.sh --reconfigure` writes a new `.env` without them, and PostgreSQL falls back to the defaults. After a `--reconfigure`, add them again, or keep them in a file and name it when you reconfigure (`PIPESHUB_ENV_EXTRA=pg-extra.env ./install.sh --reconfigure`): the installer adds that file's lines to the `.env` it writes.
+`./install.sh` and `./install.sh --upgrade` reuse `.env` and keep these values, and `./install.sh --reconfigure` writes them back into the new `.env`.
 
 Set the others once with `ALTER SYSTEM` as the administrator. They are stored in the data volume and survive restarts:
 
@@ -163,17 +163,17 @@ PipesHub ships three Prometheus scrape targets for the PostgreSQL stack, and ale
 
 | Target (Prometheus job) | Port | What it reports | Turned on by |
 |---|---|---|---|
-| `postgres-exporter` | 9187 | The server: connections, transactions, WAL and archiving, replication, vacuum, transaction-ID age, database size | The `postgres-metrics` profile |
-| `pgbouncer-exporter` | 9127 | The connection pooler: waiting clients, the oldest wait, connections per pool | The `postgres-metrics` profile |
+| `postgres-exporter` | 9187 | The server: connections, transactions, WAL and archiving, replication, vacuum, transaction-ID age, database size | On by default (the `postgres-metrics` profile) |
+| `pgbouncer-exporter` | 9127 | The connection pooler: waiting clients, the oldest wait, connections per pool | On by default (the `postgres-metrics` profile) |
 | `pg-backup` | 9188 | Backups: when the newest full and incremental backups finished, the schedule, the last attempt, whether the repository can be read, WAL dropped that no backup covers | `docker-compose.postgres-backup.yml` (see [Backups](#backups-and-point-in-time-restore)) |
 
-All three ports are published on `127.0.0.1` only, and the metrics are served over plain HTTP without authentication. To let a Prometheus on another host reach them, set `PG_METRICS_BIND` in `.env` to an address on a private network. `PG_EXPORTER_PORT`, `PGBOUNCER_EXPORTER_PORT` and `PG_BACKUP_EXPORTER_PORT` change the host ports.
+All three ports are published on `127.0.0.1` only, and the metrics are served over plain HTTP without authentication. To let a Prometheus on another host reach them, set `PG_METRICS_BIND` in `.env` to an address on a private network. `PG_EXPORTER_PORT`, `PGBOUNCER_EXPORTER_PORT` and `PG_BACKUP_EXPORTER_PORT` change the host ports. If 9187 or 9127 is already taken by another program, the installer picks the next free port, saves it in `.env` as `PG_EXPORTER_PORT` or `PGBOUNCER_EXPORTER_PORT`, and warns; point your Prometheus at that port. A port already saved in `.env` is kept. If no port within 20 of the default is free, the install stops and says so.
 
-The two exporters log in as `pipeshub_monitor`, a login that reads PostgreSQL's statistics and no data. The installer does not generate its password: set `PG_MONITOR_PASSWORD` in `.env` yourself, to a long random value (for example the output of `openssl rand -hex 24`). Without it the `postgres` service creates no monitoring login, the exporters cannot sign in, and `PostgresDown` and `PgBouncerDown` fire. The `postgres` service creates the login the next time it starts. Like the memory settings above, `--reconfigure` drops `PG_MONITOR_PASSWORD` from `.env`, so set it again afterwards (or keep it in your `PIPESHUB_ENV_EXTRA` file).
+The two exporters log in as `pipeshub_monitor`, a login that reads PostgreSQL's statistics and no data. The installer generates its password, `PG_MONITOR_PASSWORD`, with the other passwords and keeps it on `--upgrade` and `--reconfigure`. An `.env` written by an older installer gets one the next time you run `./install.sh`; a value already set is kept. The `postgres` service creates the login the next time it starts.
 
 <Steps>
-  <Step title="Turn the exporters on">
-    Set `PG_MONITOR_PASSWORD` in `.env` (see above), add `postgres-metrics` to `COMPOSE_PROFILES`, and run `./install.sh` again.
+  <Step title="The exporters are on by default">
+    Nothing to do: the installer starts both exporters wherever PostgreSQL runs. To leave them out, run `PIPESHUB_PG_METRICS=off ./install.sh`; the choice is saved in `.env` for later runs. Exporters already running keep running until `docker compose stop postgres-exporter pgbouncer-exporter`. An air-gapped host must mirror the two exporter images, or turn them off.
   </Step>
   <Step title="Turn backups on">
     The `pg-backup` target and the backup alerts come with `docker-compose.postgres-backup.yml`. Without it, no backup is taken, and the `PgBackupMetricsMissing` alert says so.

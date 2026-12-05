@@ -616,13 +616,13 @@ How far the deletion of a connector has got: how many of its records are left, w
 
 | Field | Meaning |
 |-------|---------|
-| `status` | `DELETING` while the deletion runs. Any other value means the deletion failed and the connector was put back as it was; delete it again. |
+| `status` | `DELETING` while the deletion runs, including while a deletion that stopped part way is retried. Any other value means the deletion failed before any of its records were deleted, and the connector was put back with its sync setting as it was; delete it again. |
 | `startedAt` | When the deletion started, in milliseconds since the epoch. `null` unless `status` is `DELETING`. |
 | `recordsLeft` | How many of the connector's records are still there. `null` unless `status` is `DELETING`. |
 | `retry` | Set when a step of the deletion failed and is retried automatically: how many attempts failed (`attempts`) and when the next one is due (`nextAttemptAt`, milliseconds since the epoch). `null` otherwise. |
 
 **Errors:**
-- `404` once the connector is gone, which is how you know the deletion finished, and for a caller who is neither its creator nor an admin. Both get the same answer.
+- `404` once the connector and its records are gone from the graph database, and for a caller who is neither its creator nor an admin. Both get the same answer. Removing its embeddings and stored files can still run in the background after that, and a step that fails there is retried automatically.
 - `503` when a store could not answer just now. Try again.
 </Tab>
 </Tabs>
@@ -1612,8 +1612,8 @@ Deleting a connector is permanent. Its records don't go to the trash, even when 
    - asks the indexing service to remove its embeddings;
    - deletes its stored configuration and credentials;
    - deletes its stored files, keeping any content another connector still uses.
-5. If the deletion fails, the `DELETING` mark is cleared and the connector's sync setting is put back to what it was, so the connector can be deleted again.
-6. While it runs, `GET /api/v1/connectors/:connectorId/deletion` answers how many records are left, when it started and whether a step is being retried. It answers `404` once the connector is gone. A step that keeps failing is retried automatically, with growing waits.
+5. If the deletion fails before any records are deleted, the `DELETING` mark is cleared and the connector's sync setting is put back to what it was, so the connector can be deleted again. If it stops part way, the connector stays `DELETING` and the rest of the deletion is retried automatically.
+6. While it runs, `GET /api/v1/connectors/:connectorId/deletion` answers how many records are left, when it started and whether a step is being retried. It answers `404` once the connector and its records are gone from the graph database; removing its embeddings and stored files can continue after that. A step that keeps failing is retried automatically, with growing waits.
 
 ## Events
 

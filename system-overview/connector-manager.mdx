@@ -558,7 +558,7 @@ Get one connector with its state and the type's display metadata.
 </Accordion>
 
 <Accordion title="DELETE /:connectorId - Delete a connector">
-Permanently delete a connector and everything synced from it. The request returns once the deletion starts, and the deletion runs in the background. [Deleting a connector](#deleting-a-connector) lists what is removed.
+Permanently delete a connector and everything synced from it. The request returns once the deletion starts, and the deletion runs in the background; follow it with `GET /:connectorId/deletion`. [Deleting a connector](#deleting-a-connector) lists what is removed.
 
 <Tabs>
 <Tab title="Request">
@@ -585,6 +585,45 @@ Permanently delete a connector and everything synced from it. The request return
 - `403` for an OAuth or personal access token without the `connector:delete` scope, or for a beta connector while beta connectors are turned off.
 - `404` when the connector doesn't exist, or when the caller is neither its creator nor an admin. Both get the same answer, so the API doesn't confirm that the connector exists.
 - `409` when a deletion is already in progress ("Connector deletion is already in progress"), when the connector is locked by a running sync, or when an agent uses the connector as a knowledge source. The message names the agents; remove the connector from them first.
+</Tab>
+</Tabs>
+</Accordion>
+
+<Accordion title="GET /:connectorId/deletion - Follow a connector's deletion">
+How far the deletion of a connector has got: how many of its records are left, when the deletion started, and whether a step is being retried. Read it every few seconds while the connector's status is `DELETING`.
+
+<Tabs>
+<Tab title="Request">
+**Endpoint:** `GET /api/v1/connectors/:connectorId/deletion`
+
+**Scope:** `connector:read`
+
+**Access Control:** the same as deleting it: the connector's creator or an admin, for either scope.
+</Tab>
+
+<Tab title="Response">
+**Status:** `200 OK`
+
+```json
+{
+  "connectorId": "3f1c9a52-7d0e-4b8a-9c1e-2a6b5d4e7f80",
+  "status": "DELETING",
+  "startedAt": 1764850000000,
+  "recordsLeft": 12340,
+  "retry": { "attempts": 2, "nextAttemptAt": 1764853600000 }
+}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `status` | `DELETING` while the deletion runs. Any other value means the deletion failed and the connector was put back as it was; delete it again. |
+| `startedAt` | When the deletion started, in milliseconds since the epoch. `null` unless `status` is `DELETING`. |
+| `recordsLeft` | How many of the connector's records are still there. `null` unless `status` is `DELETING`. |
+| `retry` | Set when a step of the deletion failed and is retried automatically: how many attempts failed (`attempts`) and when the next one is due (`nextAttemptAt`, milliseconds since the epoch). `null` otherwise. |
+
+**Errors:**
+- `404` once the connector is gone, which is how you know the deletion finished, and for a caller who is neither its creator nor an admin. Both get the same answer.
+- `503` when a store could not answer just now. Try again.
 </Tab>
 </Tabs>
 </Accordion>
@@ -1574,6 +1613,7 @@ Deleting a connector is permanent. Its records don't go to the trash, even when 
    - deletes its stored configuration and credentials;
    - deletes its stored files, keeping any content another connector still uses.
 5. If the deletion fails, the `DELETING` mark is cleared and the connector's sync setting is put back to what it was, so the connector can be deleted again.
+6. While it runs, `GET /api/v1/connectors/:connectorId/deletion` answers how many records are left, when it started and whether a step is being retried. It answers `404` once the connector is gone. A step that keeps failing is retried automatically, with growing waits.
 
 ## Events
 

@@ -58,7 +58,26 @@ What we tested with:
 | About 1 million | 16 GB, 8 CPU cores | 4 GB | 10 GB | 1 GB | Our reference setup |
 | About 10 million in one install | 64 GB, 16 CPU cores | 16 GB | 48 GB | 4 GB | Correct, but the working set (about 185 GB of graph and search data plus the typed graph) no longer fit in memory. Knowledge Hub views whose queries take 20-200 ms from memory took 0.7-1.2 s for one user and up to 9 s with 16 users at once |
 
-So for a large install, give PostgreSQL more memory, or expect slower Knowledge Hub views. Search vectors also need memory to build their index: building the index for 4.7 million chunks needed about 4.45 GB of `maintenance_work_mem`. With 4 GB it spilled to disk and took 25-29 minutes; set it to about 1 GB per million chunks if you have the memory.
+So for a large install, give PostgreSQL more memory, or expect slower Knowledge Hub views.
+
+Search with the vectors in PostgreSQL (`VECTOR_DB_TYPE=pgvector`) reads its own tables on every query. They stay fast only while these parts of them are in memory:
+
+| Part | Per million search chunks (1024-dimension embeddings) | What reads it |
+|---|---|---|
+| Keyword index (the postings' primary key) | About 2.5 GB at 20 keyword terms a chunk; it grows with the terms per chunk | Every keyword search |
+| Chunk rows, with their embeddings | About 2.5 GB; it grows with the embedding dimension | The exact rerank of every vector search, and the access check of keyword matches |
+| Vector index | About 0.4 GB | Every vector search |
+| Membership and lookup indexes | About 0.5 GB | Access checks inside search |
+
+That is about 6 GB per million chunks. How many chunks your records make depends on your content. In our test data, a million records made about 450,000 chunks, so about 3 GB of memory per million records on top of what the graph needs. Our 10-million-record run had 4.7 million chunks: about 28 GB of search data on top of the graph and the typed graph, on a 64 GB server. For one user at a time, searches that had to read from disk took up to 17 s at the 95th percentile, and searches served from memory took 1.5 s.
+
+To size PostgreSQL for search:
+
+- Add this search figure to the memory the graph needs, and give the PostgreSQL container that total (`PG_MEMORY_LIMIT`).
+- Keep `shared_buffers` at about a quarter of it, and set `effective_cache_size` to about three quarters. The operating system's file cache holds the rest. With `effective_cache_size` left at PostgreSQL's 4 GB default, the planner assumes almost nothing is cached and may choose slower plans.
+- Keep autovacuum on (the default). Search reads its indexes without touching the table rows only for pages that `VACUUM` has marked all-visible. Right after a large first sync, before autovacuum has caught up, run `VACUUM (ANALYZE)` on the `retrieval` tables once. In our 10-million-record test this halved the keyword part of a search, from about 100 ms to 50 ms for one user.
+
+If that much memory is not available, searches still return correct results, but each search that misses the cache waits for the disk. Search vectors also need memory to build their index: building the index for 4.7 million chunks needed about 4.45 GB of `maintenance_work_mem`. With 4 GB it spilled to disk and took 25-29 minutes; set it to about 1 GB per million chunks if you have the memory.
 
 On Docker Compose, set the container's memory and `shared_buffers` in `.env`, then run `./install.sh` again:
 

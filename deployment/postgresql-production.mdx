@@ -74,16 +74,17 @@ That is about 6 GB per million chunks. How many chunks your records make depends
 To size PostgreSQL for search:
 
 - Add this search figure to the memory the graph needs, and give the PostgreSQL container that total (`PG_MEMORY_LIMIT`).
-- Keep `shared_buffers` at about a quarter of it, and set `effective_cache_size` to about three quarters. The operating system's file cache holds the rest. With `effective_cache_size` left at PostgreSQL's 4 GB default, the planner assumes almost nothing is cached and may choose slower plans.
+- Keep `shared_buffers` at about a quarter of it. `effective_cache_size` should be about three quarters: the `postgres` service sets it to three quarters of the container's memory limit unless you set `PG_EFFECTIVE_CACHE_SIZE`. The operating system's file cache holds the rest. Set too low, the planner assumes almost nothing is cached and may choose slower plans.
 - Keep autovacuum on (the default). Search reads its indexes without touching the table rows only for pages that `VACUUM` has marked all-visible. Right after a large first sync, before autovacuum has caught up, run `VACUUM (ANALYZE)` on the `retrieval` tables once. In our 10-million-record test this halved the keyword part of a search, from about 100 ms to 50 ms for one user.
 
 If that much memory is not available, searches still return correct results, but each search that misses the cache waits for the disk. Search vectors also need memory to build their index: building the index for 4.7 million chunks needed about 4.45 GB of `maintenance_work_mem`. With 4 GB it spilled to disk and took 25-29 minutes; set it to about 1 GB per million chunks if you have the memory.
 
-On Docker Compose, set the container's memory and `shared_buffers` in `.env`, then run `./install.sh` again:
+On Docker Compose, set the container's memory, `shared_buffers` and, if you want another value than three quarters of the limit, `effective_cache_size` in `.env`, then run `./install.sh` again:
 
 ```bash
 PG_MEMORY_LIMIT=16G      # the postgres container's memory limit (default 4G)
 PG_SHARED_BUFFERS=4GB    # about a quarter of PG_MEMORY_LIMIT (default 1GB)
+PG_EFFECTIVE_CACHE_SIZE=12GB  # optional (default three quarters of PG_MEMORY_LIMIT)
 PG_SHM=2g                # /dev/shm for parallel index builds (default 1g)
 ```
 
@@ -92,11 +93,11 @@ PG_SHM=2g                # /dev/shm for parallel index builds (default 1g)
 Set the others once with `ALTER SYSTEM` as the administrator. They are stored in the data volume and survive restarts:
 
 ```bash
-docker exec -it pipeshub-ai-postgres-1 psql -U postgres -d pipeshub -c "ALTER SYSTEM SET effective_cache_size = '12GB'" \
+docker exec -it pipeshub-ai-postgres-1 psql -U postgres -d pipeshub \
   -c "ALTER SYSTEM SET maintenance_work_mem = '1GB'" -c "ALTER SYSTEM SET max_wal_size = '4GB'" -c "SELECT pg_reload_conf()"
 ```
 
-Replace `pipeshub-ai` with your project name if it differs (`COMPOSE_PROJECT_NAME` in `.env`). `shared_buffers` and `max_connections` are passed on the server's command line, so `ALTER SYSTEM` does not change them; use `.env` for `shared_buffers`.
+Replace `pipeshub-ai` with your project name if it differs (`COMPOSE_PROJECT_NAME` in `.env`). `shared_buffers`, `effective_cache_size` and `max_connections` are passed on the server's command line, so `ALTER SYSTEM` does not change them; use `.env` for `shared_buffers` and `effective_cache_size`.
 
 ### Large installs
 

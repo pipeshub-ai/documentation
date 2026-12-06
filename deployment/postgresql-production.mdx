@@ -44,7 +44,7 @@ This stack is for **new** installs. An install that already runs MongoDB, Qdrant
 The tests used 1024-dimension embeddings. A larger model takes more space per chunk.
 
 - **Typed graph.** With the graph in PostgreSQL, PipesHub keeps a second, typed copy of it in the `kg` schema to answer listings and access checks quickly. For 10.5 million records it took about 53 GB. The first copy rewrites each row about 2.4 times on average (the copy, then the passes that add listing and access data), and the old row versions take space until `VACUUM` marks it free for reuse. The 4.5 GB per million records above was measured with that space still in use, so plan for it.
-- **WAL.** PostgreSQL keeps up to `max_wal_size` of WAL (default 1 GB) and keeps those files after a busy period ends: our 10-million-record run held 16 GB of WAL on disk until we lowered `max_wal_size`, restarted PostgreSQL and let it cycle out the old files. With backups on, WAL also waits on disk until it has been archived. Leave room for it on the same volume.
+- **WAL.** `max_wal_size` (default 1 GB) is a soft limit: under heavy writes PostgreSQL can keep more, and it keeps those files after a busy period ends. Our 10-million-record run held 16 GB of WAL on disk until we lowered `max_wal_size`, restarted PostgreSQL and let it cycle out the old files. With backups on, WAL also waits on disk until it has been archived, so an archive that falls behind adds to it. Leave room for it on the same volume, beyond `max_wal_size`.
 - **Free space.** When the volume fills up, writes fail, and PostgreSQL shuts down if it cannot write WAL. Watch free space on the host and keep a margin above the next copy and the WAL.
 
 ### Memory
@@ -77,7 +77,7 @@ To size PostgreSQL for search:
 - Keep `shared_buffers` at about a quarter of it. `effective_cache_size` should be about three quarters: the `postgres` service sets it to three quarters of the container's memory limit unless you set `PG_EFFECTIVE_CACHE_SIZE`. The operating system's file cache holds the rest. Set too low, the planner assumes almost nothing is cached and may choose slower plans.
 - Keep autovacuum on (the default). Search reads its indexes without touching the table rows only for pages that `VACUUM` has marked all-visible. Right after a large first sync, before autovacuum has caught up, run `VACUUM (ANALYZE)` on the `retrieval` tables once. In our 10-million-record test this halved the keyword part of a search, from about 100 ms to 50 ms for one user.
 
-If that much memory is not available, searches still return correct results, but each search that misses the cache waits for the disk. Search vectors also need memory to build their index: building the index for 4.7 million chunks needed about 4.45 GB of `maintenance_work_mem`. With 4 GB it spilled to disk and took 25-29 minutes; set it to about 1 GB per million chunks if you have the memory.
+If that much memory is not available, searches still return correct results, but each search that misses the cache waits for the disk. Search vectors also need memory to build their index: building the index for 4.7 million chunks needed about 4.45 GB of `maintenance_work_mem`. With 4 GB it spilled to disk and took 25-29 minutes; set it to about 1 GB per million chunks if you have the memory. A parallel index build keeps that memory in `/dev/shm`, so raise `PG_SHM` to at least the `maintenance_work_mem` you choose; otherwise the build fails with `could not resize shared memory segment`. If you cannot, lower `maintenance_work_mem` or set `max_parallel_maintenance_workers` to `0` for the build.
 
 On Docker Compose, set the container's memory, `shared_buffers` and, if you want another value than three quarters of the limit, `effective_cache_size` in `.env`, then run `./install.sh` again:
 
@@ -148,7 +148,7 @@ After the first copy, `VACUUM` makes the space of the rewritten rows reusable. A
     Take a backup you can restore before you upgrade: see [Backups and point-in-time restore](#backups-and-point-in-time-restore). Also copy `.env`.
   </Step>
   <Step title="Check free disk">
-    An upgrade that copies the typed graph needs about 4.5 GB per million records, plus `max_wal_size`, plus your usual margin. Check the volume's free space first.
+    An upgrade that copies the typed graph needs about 4.5 GB per million records, plus the WAL (at least `max_wal_size`, more while archiving falls behind), plus your usual margin. Check the volume's free space first.
   </Step>
   <Step title="Upgrade">
     ```bash
@@ -173,9 +173,18 @@ A release can bring a new revision of the PostgreSQL image (the tag `pipeshubai/
 
 Turn on continuous backups with `docker-compose.postgres-backup.yml`: a scheduled backup plus every change archived as it happens, so you can restore the database to any moment the backups cover. Set it up as described in the [Compose PostgreSQL README](https://github.com/pipeshub-ai/pipeshub-ai/blob/main/deployment/docker-compose/postgres/README.md#backups-and-point-in-time-restore-docker-composepostgres-backupyml), and send the backups off the machine.
 
+The README's commands use the document-store override, `docker-compose.postgres-docstore.yml`. With the PostgreSQL-only stack, keep `docker-compose.postgres-only.yml` in its place and add the backup file after it; replacing it would start the app without its PostgreSQL graph, vector, configuration and queue settings. After you create `pgbackrest.env` as the README says:
+
+```bash
+echo 'PIPESHUB_COMPOSE_OVERRIDES=docker-compose.postgres-only.yml:docker-compose.postgres-backup.yml' >> .env
+./install.sh --no-pull
+```
+
+For the README's `docker compose` and `scripts/pg-restore.sh` commands, set `COMPOSE_FILE=docker-compose.yml:docker-compose.postgres-only.yml:docker-compose.postgres-backup.yml` and use the `COMPOSE_PROFILES` saved in your `.env`.
+
 The backup service publishes metrics on port 9188 (see [Monitoring](#monitoring)), and the [backup alerts](#alerts) fire when backups fail, fall behind their schedule, or leave a gap in the archived WAL.
 
-With the PostgreSQL-only stack, everything PipesHub stores in a database is in PostgreSQL, so one restore brings back documents, graph, vectors, configuration and queues together. Uploaded files (local disk, S3 or Azure Blob) and `.env` are not in PostgreSQL: back them up as described in [Backup and restore](/deployment/backup-restore).
+With the PostgreSQL-only stack, everything PipesHub stores in a database is in PostgreSQL, so one restore brings back documents, graph, vectors, configuration and queues together. Uploaded files and `.env` are not in PostgreSQL. Files on local disk and `.env` are backed up with the volumes as described in [Backup and restore](/deployment/backup-restore). Files in S3 or Azure Blob stay in that service and are not in those volumes: protect them with the service's own versioning or backup.
 
 ## Monitoring
 

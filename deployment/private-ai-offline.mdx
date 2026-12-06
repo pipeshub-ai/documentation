@@ -1,0 +1,81 @@
+---
+title: "Offline and air-gapped models"
+description: "Fetch the models a Private AI mode runs on before PipesHub starts, including on hosts with no internet"
+icon: "plug-circle-xmark"
+---
+
+A deployment held to a [Private AI mode](/ai-models/ai-modes) (`PIPESHUB_AI_MODE` set to `cpu`, `gpu_small` or `gpu_large`) never downloads a model while it runs. The container turns the model hub clients offline itself. So every model it loads must already be on the host:
+
+| Model | Where it lives | How it gets there |
+|---|---|---|
+| Embedding model, reranker, document layout and table models | The model volume, `<project>_pipeshub_hf_cache` | The installer fetches them, or you run the prefetch command |
+| OCR models for scanned PDFs | Built into the PipesHub image | Nothing to do |
+| The local chat model (CPU mode, or the model server) | `LOCAL_LLM_MODELS_DIR` (default `./local-ai/models`) | The installer downloads it, or you copy the file in |
+
+This is a setting of the whole install: it follows `PIPESHUB_AI_MODE`, which `install.sh --ai-mode` writes, not the mode an admin picks for a workspace, because every workspace shares the same model processes. An install without `PIPESHUB_AI_MODE` keeps downloading models on first use, as before.
+
+## What the installer does
+
+`install.sh --ai-mode <mode>` fetches the models into the model volume before it starts the stack (with `--model-url` too). A re-run whose volume already holds them downloads nothing. If the fetch fails, the install stops before anything starts and prints the command to run.
+
+The fetch covers the embedding model the install will use when it is not one of the pinned models: the saved embedding model when PipesHub runs it itself, otherwise the model PipesHub uses while no embedding model is saved (on a first install, before the stack has started, none is saved). The embedding model and the reranker are pinned to the revisions their quality and speed were measured on.
+
+## Fetch or check by hand
+
+Where huggingface.co is reachable, run from the install directory:
+
+```bash
+docker compose -p <project> run --rm --no-deps pipeshub-ai sh -c 'cd /app/python && python -m app.ai_mode.prefetch'
+```
+
+`<project>` is `COMPOSE_PROJECT_NAME` in `.env` (default `pipeshub-ai`). To add another embedding model, name it after the command, for example `python -m app.ai_mode.prefetch BAAI/bge-small-en-v1.5`.
+
+To list what is missing, without downloading anything:
+
+```bash
+docker compose -p <project> run --rm --no-deps pipeshub-ai sh -c 'cd /app/python && python -m app.ai_mode.prefetch --check'
+```
+
+It exits with `1` and names each missing model. At run time, a missing model fails the part of PipesHub that needs it, with an `ai_mode.model_missing` log line that names the command.
+
+## Air-gapped hosts
+
+<Steps>
+  <Step title="Fetch the models on a connected machine">
+    Use the same PipesHub image as the air-gapped host. Set `HF_HOME` to an empty folder you mount, and run the fetch:
+
+    ```bash
+    mkdir hf
+    docker run --rm -e HF_HOME=/hf -v "$PWD/hf:/hf" --entrypoint sh pipeshubai/pipeshub-ai:<tag> \
+      -c 'cd /app/python && python -m app.ai_mode.prefetch'
+    ```
+  </Step>
+  <Step title="Download the chat model">
+    For CPU mode or a model server, also download the chat model file on the connected machine with `deployment/docker-compose/scripts/local-ai-model.sh <folder>` (it needs `HF_TOKEN`, see [Private AI on CPU](/deployment/private-ai-cpu#before-you-install)).
+  </Step>
+  <Step title="Copy them across">
+    Copy the `hf` folder into the `<project>_pipeshub_hf_cache` volume on the air-gapped host, and the chat model file into `LOCAL_LLM_MODELS_DIR`. With the image already loaded:
+
+    ```bash
+    docker volume create <project>_pipeshub_hf_cache
+    docker run --rm -v <project>_pipeshub_hf_cache:/dst -v "$PWD/hf:/src" --entrypoint sh pipeshubai/pipeshub-ai:<tag> \
+      -c 'cp -a /src/. /dst/'
+    ```
+  </Step>
+  <Step title="Install">
+    Run the installer with `--no-pull` and your `--ai-mode`. It checks the volume and downloads nothing. The download script, run again, only checks the chat model file against its pinned SHA-256.
+  </Step>
+</Steps>
+
+Load the images first as in [Air-gapped installation](/deployment/vendor/private#air-gapped-installation). CPU mode also needs the llama.cpp image that `docker-compose.yml` pins by digest for the `local-llm` service.
+
+## OCR models
+
+The OCR models for scanned PDFs are pinned by SHA-256 and built into the image, so a host that runs the published image needs nothing more. If you build an image without them, fetch them on a connected machine with `python app/modules/ocr/models.py fetch <folder>`, copy the folder, and point `OCR_MODEL_DIR` at it. The optional OCRia-nano-1 engine installs from a folder with `--from`: see [Scanned PDFs and OCR](/scanned-pdfs#optional-ocria-nano-1).
+
+## Related
+
+- [Private AI on CPU](/deployment/private-ai-cpu)
+- [Model server on its own machine](/deployment/private-ai-model-server)
+- [Private Cloud & On-Premises](/deployment/vendor/private)
+- [Environment variables](/deployment/environment-variables)

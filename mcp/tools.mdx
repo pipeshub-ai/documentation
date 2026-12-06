@@ -138,6 +138,15 @@ List the PipesHub **agents** configured for this org. To converse with one, take
 
 **Route on `toolsets` / `knowledge`, not the name.** (`toolsets` lists the agent's actions; the API still calls them toolsets.) Match the request to the agent whose tools can actually perform it. The list may be empty. For plain Q&A, use `pipeshub_chat` without `agentId`.
 
+## In a Private AI mode
+
+In a [Private AI mode](/ai-models/ai-modes) (an admin's choice that keeps every AI call on models on the organization's own network), some calls are refused before anything is sent to a model. The tool returns an error whose text says why:
+
+- `pipeshub_chat` with a `modelKey` of a model that is not local: "Nothing was sent to the AI model, because this workspace runs in a Private AI mode, which only allows models on this network, and the AI model is not one. Pick another model, or ask a workspace admin." Leave `modelKey` out to use the workspace's default, which the mode keeps on a local model.
+- `pipeshub_chat` with an `agentId` in a mode that turns agents off (the CPU and small GPU modes): "Agents are turned off in this workspace's AI mode. Ask in the assistant instead, or ask an admin to choose a mode that allows agents." Ask again without `agentId`.
+
+Web search is off in Private modes unless an admin turned it back on, so `pipeshub_chat` answers from indexed sources only. On the CPU mode an answer takes tens of seconds. A model call that times out, or a model server that is busy or cannot be reached, gives a fixed message: see [Private AI troubleshooting](/deployment/private-ai-troubleshooting).
+
 ## Filling a workspace
 
 These tools take an empty workspace to a searchable one. `pipeshub_create_collection` and `pipeshub_upload` need the `kb:write` and `kb:upload` scopes. `pipeshub_add_web_source` also needs `connector:write` and `connector:sync`. On a new install, agent logins get all four by default, and so does a personal access token created through the API without `scopes`. A token created in the panel starts with the reading scopes ticked, plus `semantic:write`, `openid`, `profile` and `email`, so tick these four before **Create token**. On an upgraded instance, see [Customizing Default Scopes](/mcp/overview#customizing-default-scopes). A token without them is not offered the tools that need them. The local stdio server leaves out every tool that writes with `--scope read`.

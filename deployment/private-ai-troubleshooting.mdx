@@ -1,0 +1,122 @@
+---
+title: "Private AI troubleshooting"
+description: "What each timeout and refusal message means in a Private AI mode, and what to do about it"
+icon: "wrench"
+---
+
+In a [Private AI mode](/ai-models/ai-modes), PipesHub answers a failure with a fixed message instead of an error trace. This page lists each one, what causes it, and how to fix it. Run the commands from the install directory (`deployment/docker-compose` in a clone, `./pipeshub` with the one-command installer).
+
+## First checks
+
+```bash
+docker compose ps local-llm           # the bundled model server: healthy once its weights are loaded
+docker compose logs --tail 50 local-llm
+curl -fsS http://localhost:3000/api/v1/health/services
+```
+
+On a [model server on its own machine](/deployment/private-ai-model-server), run `docker compose ps` and `docker compose logs -f` in `deployment/model-server` on that machine.
+
+## Chat answers that time out
+
+Each model call in a Private mode has a time limit: 90 seconds in **Private · CPU**, 120 seconds in **Private · small GPU**, and none in **Private · large GPU**. In the CPU mode the messages end with a hint about a GPU deployment, because that is the lasting fix.
+
+<AccordionGroup>
+  <Accordion title="The AI model took too long to start answering">
+    The full message is "The AI model took too long to start answering. Try again, or ask a shorter question." In the CPU mode: "The local AI model took too long to start answering. Try again or ask a shorter question. If this keeps happening, ask your admin about a GPU deployment."
+
+    The model did not write its first word within the call's time limit. The usual causes are a long prompt (a long question, or a conversation with a long history) and a model server that is sharing its cores with indexing.
+
+    - Ask a shorter question, or start a new conversation.
+    - Check that nothing else is using the model server's cores. While a large upload is being indexed, answers on a shared 16 vCPU machine are slower.
+    - Give the chat model a [machine of its own](/deployment/private-ai-model-server), or move to a GPU mode.
+  </Accordion>
+
+  <Accordion title="The answer stops partway through">
+    The answer keeps the text the model had written, and ends with "The AI model stopped responding partway through, so this answer is cut off. Try again, or ask a shorter question." In the CPU mode: "The local AI model stopped responding partway through, so this answer is cut off. Try again or ask a shorter question. If this keeps happening, ask your admin about a GPU deployment."
+
+    The model stopped writing before it finished, within the call's time limit. Select **Try again**. If it happens often, follow the steps above.
+  </Accordion>
+
+  <Accordion title="The AI model is busy answering other questions">
+    The full message is "The AI model is busy answering other questions and couldn't take this one in time. Try again in a minute." In the CPU mode: "The local AI model is busy answering other questions and couldn't take this one in time. Try again in a minute. If this happens often, ask your admin about a GPU deployment."
+
+    Every conversation slot of the model server stayed busy past the call's time limit. The bundled CPU server answers 2 conversations at once; the others wait their turn.
+
+    - Wait a minute and try again.
+    - To serve more conversations at once, raise `LOCAL_LLM_SLOTS` together with `LOCAL_LLM_CTX` (the context is split across the slots) and `LOCAL_LLM_MEMORY_LIMIT`, then run `docker compose up -d`. On a CPU, each extra slot makes every answer slower. A GPU mode serves 4 or 8 at once.
+  </Accordion>
+
+  <Accordion title="PipesHub couldn't connect to the AI model">
+    The full message is "PipesHub couldn't connect to the AI model. Try again in a minute; if it keeps happening, ask your admin to check that the model's server is running."
+
+    PipesHub could not open a connection to the model server.
+
+    - Check that the server is up and healthy (see [First checks](#first-checks)). After a restart, it can take a few minutes to load its weights.
+    - Check that the model's **Endpoint URL** in **Workspace settings** → **AI models** matches the server: `http://local-llm:8080/v1` for the bundled server, or the `--model-url` you installed with.
+    - For a model server on its own machine, check its firewall allows the PipesHub host. If the key was rotated on one machine only, calls fail with `401` until both have the new key: see [Rotate the key](/deployment/private-ai-model-server#rotate-the-key).
+  </Accordion>
+</AccordionGroup>
+
+## Answers that cover part of a document
+
+In the CPU and small GPU modes, an answer about a whole document that did not fit in the model's context ends with a note such as:
+
+> _This answer covers only the parts of the document that were read (4 of 12 sections). A full-document answer for a long file needs a GPU AI mode._
+
+This is expected: a small model reads a limited amount of text per answer. Ask about one part of the document at a time, or use **Private · large GPU** for full answers on long documents. See [Whole-document questions](/ai-models/ai-modes#whole-document-questions).
+
+## Refusals
+
+A Private mode refuses a call before anything is sent, and says why.
+
+| What the user sees | Why | What to do |
+|---|---|---|
+| "Nothing was sent to the AI model, because this workspace runs in a Private AI mode, which only allows models on this network, and the AI model is not one. Pick another model, or ask a workspace admin." | The chat picked a model that is not local. | Pick a local model in the composer. An admin can [mark a self-hosted model local](/ai-models/ai-modes#what-counts-as-a-local-model). |
+| "Agents are turned off in this workspace's AI mode. Ask in the assistant instead, or ask an admin to choose a mode that allows agents." | Built agents are off in **Private · CPU** and **Private · small GPU**. | Ask the assistant. For agents on local models, an admin chooses **Private · large GPU**. |
+| "Background runs are not available in this workspace's private AI mode yet. Ask in the chat instead." | Background agent runs are not available in any Private mode yet. | Ask in the chat. |
+| "Your organization's AI settings could not be read just now, so nothing was sent to an AI model. Try again in a moment." | The settings store did not answer. PipesHub fails closed rather than guess the mode. | Try again. Indexing waits and retries on its own. If it lasts, check the health of the stack (see [First checks](#first-checks)). |
+| "The AI mode saved for this workspace is not one this version of PipesHub knows, so nothing was sent to an AI model." | The mode was saved by a newer PipesHub version. | An admin chooses a mode again in **AI models**, or upgrades PipesHub. |
+| "This file wasn't processed, because this workspace runs in a Private AI mode, which only allows models on this network, and the AI model is not one (the AI model set up for indexing). An admin can choose another in Workspace → AI Models, then reindex the file." | Indexing was set up to use a model that is not local. | An admin chooses a local model in **AI models**, then reindexes the file. |
+| "Search can't run because the knowledge base was indexed with a different embedding model than the one now configured. An admin can switch back to that model, or reindex." | The index was built with another embedding model. This happens when an install with no saved embedding model is moved to a Private mode: see [Embedding model](/ai-models/ai-modes#embedding-model). | Save the embedding model the index was built with, or reindex. |
+| "A model marked local uses a public address." | A model marked **Runs on this network (local)** points at a public address. | Use the model server's private address, or turn the mark off. |
+
+### Scanned PDFs
+
+| Reason on the file | What to do |
+|---|---|
+| "This workspace runs in a private AI mode, and the model set up to read scanned pages is not on this network, so no page was sent to it. Set up a vision model on this network, or remove the model that is not local." | In a GPU mode, add a vision model marked local, or remove the hosted one. With no model that can read images, the CPU engines read the pages. |
+| "This workspace runs in a private AI mode, and the parsing service does not read scanned pages in that mode, so nothing was sent to a model. Index with the parsing service off (USE_PARSING_SERVICE=false) to read them on this server." | Set `USE_PARSING_SERVICE=false` and reindex the file. |
+
+A scan that is only partly read is not an error. See [Pages that are not read](/scanned-pdfs#pages-that-are-not-read).
+
+## Install and start
+
+<AccordionGroup>
+  <Accordion title="The installer refuses LOCAL_LLM_MEMORY_LIMIT">
+    The model server gets no swap, so its memory limit must hold the whole model. The installer stops when `LOCAL_LLM_MEMORY_LIMIT` is below what the model holds (6 GB for the default CPU model, 16 GB for the 26B model), or above the machine's RAM. Raise it in `.env`, or unset it for the default `12G`. A machine with too little RAM can run the model on a [machine of its own](/deployment/private-ai-model-server).
+  </Accordion>
+
+  <Accordion title="The installer says the key would be readable by a shared group">
+    Without sudo, the model server's key file is readable by your primary group, so that group must be one only you are in. Run the installer with `sudo`, or set `LOCAL_LLM_GID` to a group only you are in.
+  </Accordion>
+
+  <Accordion title="The local model could not be downloaded or checked">
+    The Gemma model's page on Hugging Face asks each account to accept its terms. Accept them on the [model page](https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf), create a read token, `export HF_TOKEN=<your token>`, and run the installer again: it resumes the download. A file that does not match its pinned SHA-256 is never served. On a host with no internet, see [Offline and air-gapped models](/deployment/private-ai-offline).
+  </Accordion>
+
+  <Accordion title="A service logs ai_mode.model_missing">
+    A deployment held to a Private mode never downloads a model while it runs, and a model it needs is not on the host. The log line names the model and the command that fetches it. See [Fetch or check by hand](/deployment/private-ai-offline#fetch-or-check-by-hand).
+  </Accordion>
+
+  <Accordion title="Answers slow to a crawl after a while">
+    The model's weights must stay in memory. If `LOCAL_LLM_MEMORY_LIMIT=0`, the server has no limit and its memory can be swapped out. Set a size, such as the default `12G`. See [Memory and swap](/deployment/private-ai-cpu#memory-and-swap).
+  </Accordion>
+</AccordionGroup>
+
+## Related
+
+- [AI modes](/ai-models/ai-modes)
+- [Private AI on CPU](/deployment/private-ai-cpu)
+- [Model server on its own machine](/deployment/private-ai-model-server)
+- [Scanned PDFs and OCR](/scanned-pdfs)
+- [Troubleshooting](/additional-resources/troubleshooting)

@@ -1,0 +1,183 @@
+---
+title: "AI modes"
+description: "Keep every AI call on your own hardware with a Private AI mode, or use any model in Cloud mode"
+icon: "shield-halved"
+---
+
+An AI mode decides where PipesHub may send AI calls, and sets defaults sized for the hardware that serves them. There are four modes:
+
+- **Cloud models** (`cloud`, the default): use any model you configure, hosted or local. PipesHub behaves exactly as it does without a mode.
+- **Private · CPU** (`cpu`): every AI call stays on models on your own network, with defaults for servers without a GPU. For evaluation and proofs of concept.
+- **Private · small GPU** (`gpu_small`): the same guarantee, for a small quantized model on one GPU.
+- **Private · large GPU** (`gpu_large`): the same guarantee, with every feature on, for one or more large GPUs.
+
+In a Private mode, nothing leaves your servers: chat, search, indexing, embeddings, OCR, reranking and every helper call go only to models marked local. A model that is not local is refused before anything is sent to it. Web search is off by default.
+
+## Which Private mode to use
+
+<Warning>
+**Private · CPU is a proof of concept for evaluation.** It lets you try PipesHub privately on hardware you already have, with no GPU. **For production, use a GPU mode:** answers come in seconds instead of tens of seconds, more people can ask at once, and answers can be longer.
+</Warning>
+
+| | Private · CPU | Private · small GPU | Private · large GPU |
+|---|---|---|---|
+| Use it for | Evaluation and proofs of concept | Production for a team | Production for more users, with every feature |
+| Chat model the installer sets up | Gemma 4 E4B, 4-bit (5.2 GB) | Gemma 4 26B-A4B, 4-bit (14.4 GB) | Gemma 4 26B-A4B, 4-bit (14.4 GB) |
+| Conversations answered at once | 2 | 4 | 8 |
+| Context per conversation | 8K tokens | 16K tokens | 32K tokens |
+| Longest answer | About 500 tokens | About 1,000 tokens | About 2,000 tokens |
+| Time limit for one model call | 90 seconds | 120 seconds | None |
+| Answer speed | Tens of seconds | A few seconds | A few seconds |
+| Rough model server | 16 vCPU and 64 GB RAM, no GPU | One NVIDIA GPU with about 24 GB of memory | NVIDIA GPUs with 48 GB of memory or more in total |
+
+The GPU sizes are rough starting points, not measured figures: the model's weights plus the cache for each conversation it serves at once. More conversations or a longer context need more memory. The PipesHub host itself needs what any [install](/deployment/system-requirements) needs, plus room for the embedding model, the reranker and OCR (see [Private AI on CPU](/deployment/private-ai-cpu#hardware)). Conversations beyond the number served at once wait their turn, so more people than that can use PipesHub, but they see slower answers at busy times.
+
+See [Private AI on CPU](/deployment/private-ai-cpu) to try it on one machine, and [Model server on its own machine](/deployment/private-ai-model-server) for the GPU modes.
+
+<Note>
+Private modes are offered only when the deployment turns them on. The installer does that when you install with `--ai-mode` (see [Private AI on CPU](/deployment/private-ai-cpu)). You can also set `PIPESHUB_PRIVATE_AI_MODES=true` in `.env` and recreate the containers. While it is off, the AI mode section is not shown and a Private mode cannot be chosen. Turning it off again does not change a mode that is already saved.
+</Note>
+
+## What each mode allows
+
+| | Cloud models | Private · CPU | Private · small GPU | Private · large GPU |
+|---|---|---|---|---|
+| Models allowed | Any | Local only | Local only | Local only |
+| Built agents | On | Off | Off | On |
+| Agent chat | Agent | Quick answers | Quick answers | Agent |
+| Web search by default | On | Off | Off | Off |
+| Helper model calls (query rewrite and expansion, planner, critics, text search, intent, …) | All | None | None | All |
+| Prompt size | Standard | Compact | Compact | Standard |
+| Results to rerank | Admin's choice | 16 | 50 | 100 |
+| Results kept | Admin's choice | Default | 8 | 12 |
+| Reranker | Admin's choice | Small (CPU) | Base (GPU) | Large (GPU) |
+| Text recognition (OCR) | Admin's choice | CPU | Local GPU | Local GPU |
+| Reasoning | Admin's choice | Off unless the user asks | Off unless the user asks | On |
+| Classify records while indexing | On | Off | On | On |
+| Read tables with the model while indexing | On | Off | On | On |
+| Describe images, extract knowledge, find names, entities and relations while indexing | On | Off | Off | On |
+
+What this means in practice:
+
+- **Private · CPU** and **Private · small GPU** chat the same way. Both run a small quantized model, so they use the same compact prompts and the same short tool list. The assistant searches and reads records and answers with citations. There are no built agents, actions or web search, and no extra model calls before the answer. A question sent to the assistant in agent mode is answered as a quick search instead of being refused. The small GPU mode answers faster, reranks more results, reads more of each document and gives longer answers. The CPU mode answers in tens of seconds, with shorter answers.
+- **Private · large GPU** has every feature of Cloud mode, on local models.
+- Indexing steps a mode turns off are skipped, never failed. In the CPU mode, spreadsheets and CSV files are read by their layout instead of by a model, tables get no model summary, and images get no description.
+- Background agent runs are not available in any Private mode yet. Ask in the chat instead.
+
+### Whole-document questions
+
+A request about a whole document, such as "list every action in this plan" or "summarise the report", makes the CPU and small GPU modes read that document, not only the passages the search found. When the search clearly points at one document, PipesHub reads it before the model's first call, so the answer comes in one call. Requests in Hindi or Hinglish are recognised too.
+
+A long document may not fit. Then the answer covers only the parts that were read, and ends with a fixed note, for example:
+
+> _This answer covers only the parts of the document that were read (4 of 12 sections). A full-document answer for a long file needs a GPU AI mode._
+
+For full coverage of long documents, use **Private · large GPU**.
+
+### Embedding model
+
+A mode never changes the embedding model you saved. Changing it means re-indexing, so it stays a separate choice in the embedding settings.
+
+On a deployment held to a Private mode (see [below](#holding-a-deployment-to-a-private-mode)) with no embedding model saved, PipesHub embeds with `BAAI/bge-m3`, which reads many languages. Without that hold, it embeds with `BAAI/bge-large-en-v1.5`, as before. An index built with one of them cannot be searched while the other is in use: save the model it was built with, or reindex.
+
+## What counts as a local model
+
+A model is local when either of these holds:
+
+- **PipesHub runs it itself.** The built-in embedding providers (Default, Hugging Face, Sentence Transformers) and Whisper speech to text are local, as long as no endpoint is set for them.
+- **It is marked local and its address is private.** In the model's settings, turn on **Runs on this network (local)**. PipesHub accepts the mark only when:
+  - the provider sends requests to an address you set: Ollama, LM Studio, LiteLLM Proxy, an OpenAI-compatible server (vLLM and llama.cpp included), or OpenAI with your own base URL. A provider that always calls its own service, such as Anthropic, Gemini, Groq or Mistral, is never local;
+  - the endpoint names a local host: loopback, a private range (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), the shared range `100.64.0.0/10`, an IPv6 unique local address, a single-label name, or a name ending in `.internal`, `.local`, `.lan`, `.home.arpa` or `.localhost`. A cloud metadata address is never local.
+
+Otherwise the save is refused with "A model marked local uses a public address." The address is checked again every time PipesHub opens a connection: a name that later resolves to a public address is refused at that point, and nothing is sent. A local model is never reached through a proxy. If you move a model to an endpoint that is not local, its mark is removed and PipesHub tells you so.
+
+A Private mode cannot work while the deployment blocks private addresses (`PIPESHUB_BLOCK_PRIVATE_ADDRESSES=true`). A Private mode also needs the deployment's `SECRET_KEY`, which every installer-made `.env` has.
+
+## Choose a mode
+
+<Steps>
+  <Step title="Add local models first">
+    A Private mode needs at least one LLM marked local, and an embedding model that is local. Add them in [AI models](/ai-models/overview) before you switch.
+  </Step>
+  <Step title="Open the AI mode cards">
+    Open the left sidebar → **Workspace settings** → **AI models**. The **AI mode** cards are at the top of the page. A new workspace also gets an **AI mode** step in onboarding, after the AI model and embedding steps.
+  </Step>
+  <Step title="Pick a card">
+    Select **Use this mode** on the card you want. A blocked card says why, for example:
+    - **Add an LLM marked as running on this network.**
+    - **Change the embedding model in Embedding settings first; this re-indexes.**
+    - **The local model servers are too small for this mode.**
+    - **The model endpoint policy blocks private network addresses.**
+    - **This deployment is set to a Private mode, so this mode can't be chosen.**
+  </Step>
+  <Step title="Review the changes">
+    Before anything is saved, PipesHub shows what the switch changes:
+    - **Defaults moved to local models** and **Roles moved to local models**: each default and role on a model that is not local moves to the first local model of that type.
+    - **Models that won't be used in this mode**: every model that is not local. They stay in your settings and come back if you switch to Cloud models; in the Private mode they are refused.
+    - **Settings that change with the mode**: each setting the mode changes, and when it takes effect (live, for records indexed from now on, after a restart, or after a reindex).
+    - **Roles with no local model**: these use the default model instead.
+
+    Nothing is created or deleted, and the embedding model is never changed.
+  </Step>
+  <Step title="Apply">
+    Select **Apply**. PipesHub health-checks each local model the change points to, then saves. If a model fails its check, nothing changes. The new mode applies to new requests within 30 seconds.
+  </Step>
+</Steps>
+
+<Note>
+Only workspace **admins** and **owners** can change the AI mode. The change is made from a signed-in session; personal access tokens and OAuth tokens cannot change it.
+</Note>
+
+### Advanced settings
+
+**Advanced** on a Private card lists every value the mode sets and lets you change some of them on top of the mode: **Web search**, **Agent chat** (agent or quick answers), **Results to rerank** (0 to 200), **Results kept** (1 to 30), **Prompt size**, **Reasoning**, and each indexing step. Changing any of them marks the mode **Custom**. **Use default** puts a value back.
+
+Turning web search back on in a Private mode sends search queries to the web search provider. Do it only if that is acceptable for your data.
+
+## Holding a deployment to a Private mode
+
+A deployment can require a Private mode for every workspace. `install.sh --ai-mode cpu` (or `gpu_small`, `gpu_large`) writes `PIPESHUB_AI_MODE` to `.env`. With it set:
+
+- **Cloud models** cannot be chosen. A workspace that saved Cloud models runs in the deployment's mode, and its cards show **Set by the deployment**. A workspace that already saved a Private mode keeps it.
+- Admins can still pick any Private mode.
+- The containers never download a model from a model hub while they run. See [Offline and air-gapped models](/deployment/private-ai-offline).
+
+The value is read when the services start, so changing it needs a restart. Run `./install.sh --ai-mode <mode>` again to change it; `--ai-mode cloud` removes the requirement. A value that names no mode stops the services from starting.
+
+PipesHub reads what each local model server can serve (its context per conversation and its number of parallel slots) after the model passes its health check. If no checked server can serve the mode a workspace chose, the workspace runs in a smaller mode, and the AI mode section shows the mode it was saved as.
+
+## Optional thinking
+
+Some local models can think before they answer. In a Private mode, thinking on a local model is controlled per message:
+
+- In **Private · CPU** and **Private · small GPU** thinking is off by default, because it delays the start of the answer, by tens of seconds on a CPU. A user turns it on for a message by picking a **Reasoning effort** in the composer's model panel (see [Using chat](/using-chat#pick-a-model-and-reasoning-effort)). The panel then says "Thinking makes answers slower on a self-hosted model, most of all on CPU."
+- In **Private · large GPU** the default effort is high. A user can pick another.
+- Thinking is capped: 256 tokens on CPU, 1,024 on a small GPU, and the chosen effort's budget on a large GPU. The answer keeps its own length limit on top.
+- Thinking is shown like a hosted model's reasoning, saved with the answer, and hidden the same way in shared chats. It is never sent back to the model on later turns.
+
+The **Reasoning effort** levels appear only for a model whose **Reasoning** setting is on. Thinking needs a llama.cpp server, such as the one the installer runs. A model server of another kind gets no thinking, because the cap could not be held there. If you run your own llama.cpp server, start it with thinking off (`--reasoning off`); PipesHub turns it on per request.
+
+## When something goes wrong
+
+Timeouts, a busy model server and refusals each give a fixed message. See [Private AI troubleshooting](/deployment/private-ai-troubleshooting) for every message and what to do about it. Scanned PDFs have their own rules in a Private mode: see [Scanned PDFs and OCR](/scanned-pdfs).
+
+## Using the API
+
+The mode is read and changed through the configuration API (admins only):
+
+| Method and path | What it does |
+|---|---|
+| `GET /api/v1/configurationManager/ai-mode` | The stored mode, the mode in effect and why, the deployment's settings, and each card's state. |
+| `POST /api/v1/configurationManager/ai-mode/preview` | What choosing a mode would change, and a `diffHash` naming that change. Writes nothing. |
+| `PUT /api/v1/configurationManager/ai-mode` | Applies the change a preview showed, confirmed by its `diffHash` as `confirmDiffHash`. Answers with a stream of progress events. |
+
+Preview and change need a signed-in session. A model's `locality: "local"` field is the **Runs on this network (local)** mark.
+
+## Related
+
+- [Private AI on CPU](/deployment/private-ai-cpu)
+- [Model server on its own machine](/deployment/private-ai-model-server)
+- [Offline and air-gapped models](/deployment/private-ai-offline)
+- [Private AI troubleshooting](/deployment/private-ai-troubleshooting)
+- [Scanned PDFs and OCR](/scanned-pdfs)
+- [AI models overview](/ai-models/overview)

@@ -1,0 +1,143 @@
+---
+title: "Private AI on CPU"
+description: "Try PipesHub privately on one server without a GPU, with every AI call kept on that server"
+icon: "microchip"
+---
+
+The **Private · CPU** [AI mode](/ai-models/ai-modes) runs PipesHub with local models only, on a server with no GPU. One installer flag sets it up:
+
+- a local chat model, Gemma 4 E4B (Google's 4-bit quantization-aware build, about 5.2 GB), served by llama.cpp in the Compose profile `local-ai`;
+- the embedding model, the reranker and OCR inside the PipesHub container, tuned for a CPU;
+- the deployment held to Private modes, so no workspace can pick a hosted model and no model is downloaded while PipesHub runs.
+
+To give the chat model a machine of its own, see [Model server on its own machine](/deployment/private-ai-model-server).
+
+<Warning>
+**Private · CPU is a proof of concept for evaluation**: it lets you try PipesHub privately on hardware you already have. **For production, use a GPU mode** (**Private · small GPU** or **Private · large GPU**). They answer in seconds instead of tens of seconds, serve more people at once, and give longer answers. See [Which Private mode to use](/ai-models/ai-modes#which-private-mode-to-use) for rough sizing of each.
+</Warning>
+
+What the CPU mode leaves out, so that a small model on a CPU can answer: built agents, web search, reasoning by default, and the extra model calls before an answer. Answers are about 500 tokens at most. Indexing calls no chat model: there is no classification, no image description and no table summary. See [What each mode allows](/ai-models/ai-modes#what-each-mode-allows).
+
+## Hardware
+
+| | Reference machine | Notes |
+|---|---|---|
+| CPU | 16 vCPU, no GPU | The chat model uses up to 16 threads. Fewer cores work, with slower answers. |
+| RAM | 64 GB | The chat model holds about 6 GB of weights and cache, never swapped. OCR needs about 1 GiB more for each document it reads at once (2 by default). The rest of the stack needs what any [install](/deployment/system-requirements) needs. |
+| Disk | The usual install, plus about 10 GB | The chat model (5.2 GB) and the embedding, reranking and layout models (3 to 5 GB). |
+
+Expect answers in tens of seconds, not the few seconds a hosted model or a GPU mode takes. The model server answers two conversations at once; others wait their turn, which suits a trial with a few people. The mode keeps prompts short so the first words arrive sooner, and reuses each conversation's earlier prompt on the model server.
+
+## Before you install
+
+- **Accept the Gemma terms.** The model's repository on Hugging Face asks each account to accept them. Accept them on the [model page](https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf), create a read token, and export it for the installer: `export HF_TOKEN=<your token>`.
+- **Run it with sudo, or as an account with a group of its own.** The installer writes a key that only the app and the model server may read. Without sudo, the key's group must be one only you are in, or set `LOCAL_LLM_GID` to such a group. The installer stops and says so otherwise.
+
+## Install
+
+With the one-command installer:
+
+```bash
+curl -fsSL https://get.pipeshub.com/install | bash -s -- --ai-mode cpu
+```
+
+Or from a clone of the [repository](https://github.com/pipeshub-ai/pipeshub-ai):
+
+```bash
+./install.sh --ai-mode cpu
+```
+
+The installer runs as usual, and also:
+
+1. Holds the install to Private modes (`PIPESHUB_AI_MODE=cpu`) and turns Private modes on (`PIPESHUB_PRIVATE_AI_MODES=true`).
+2. Writes a key for the local model server into `local-ai/api-key` in the install directory (`deployment/docker-compose` in a clone, `./pipeshub` with the one-command installer) and `.env`. Only the app sends it, and only to that server.
+3. Downloads the chat model into `local-ai/models` and checks it against its pinned SHA-256. A file that does not match is never served.
+4. Fetches the embedding model, the reranker and the document layout models into the model volume. A re-run whose volume already holds them downloads nothing. If the fetch fails, the stack is not started. See [Offline and air-gapped models](/deployment/private-ai-offline).
+5. On a new install, sets the CPU embedder: int8 weights on OpenVINO, a 384-token window, and the reranker's threads.
+6. Starts the stack with the `local-ai` profile.
+
+With `--print-env-only`, the installer writes `.env` and tells you to download the model yourself with `deployment/docker-compose/scripts/local-ai-model.sh`.
+
+## Add the chat model
+
+After sign-up, add the local chat model in onboarding or in **Workspace settings** → **AI models**:
+
+<Steps>
+  <Step title="Pick the OpenAI-compatible provider">
+    Under **For LLMs**, select **Configure** on **OpenAI API Compatible**.
+  </Step>
+  <Step title="Point it at the local server">
+    - **Endpoint URL:** `http://local-llm:8080/v1`
+    - **API Key:** any text. PipesHub sends the server's real key from `.env`.
+    - **Model Name:** the model the server lists at `/v1/models`.
+  </Step>
+  <Step title="Mark it local">
+    Turn on **Runs on this network (local)**. Turn **Multimodal** off. Turn **Reasoning** on only if users should be able to ask for [thinking](/ai-models/ai-modes#optional-thinking).
+  </Step>
+  <Step title="Save">
+    PipesHub checks the model, then reads what the server can serve: two conversations at a time, with 8,192 tokens of context each.
+  </Step>
+</Steps>
+
+The built-in embedding provider, **Default (System Provided)**, runs inside PipesHub and counts as local. With no embedding model saved, it embeds with `BAAI/bge-m3`, which reads many languages. A hosted embedding provider is not local, and changing the embedding model later means re-indexing, so choose a local one before you index.
+
+The workspace is already in **Private · CPU**: the AI mode cards show it as **Set by the deployment**. An admin can still switch to another Private mode, and change values under **Advanced**. See [AI modes](/ai-models/ai-modes).
+
+## Memory and swap
+
+The chat model reads all of its weights for every token. If any of them is swapped out or evicted, an answer slows to a crawl. So the model server:
+
+- loads its weights into its own memory instead of mapping the file;
+- gets no swap: its swap limit equals its memory limit, `LOCAL_LLM_MEMORY_LIMIT` (default `12G`).
+
+Past the limit, the server is restarted, not swapped. The installer refuses a limit below 6 GB (what the model holds) or above the machine's RAM. Raising the slots or the context makes the server hold more, so raise the limit with them. `LOCAL_LLM_MEMORY_LIMIT=0` sets no limit: the installer warns, because the weights can then be swapped out.
+
+## Threads and CPU sharing
+
+| Setting | Default | What it does |
+|---|---|---|
+| `LOCAL_LLM_THREADS` | The number of CPUs, at most 16 | Threads the chat model uses. |
+| `EMBEDDING_SERVER_RERANK_THREADS` | `4` | Threads the reranker uses. |
+| `EMBEDDING_SERVER_THREADS` | The CPUs left after the chat model and the reranker, at least 2 | Threads one embedding call uses. |
+
+The model server has a higher CPU weight than every other container, so chat keeps ahead of indexing when the machine is busy. It needs no extra privileges for that. On a 16 vCPU machine the chat model and indexing share the cores; to give the chat model all of them, run it on a [machine of its own](/deployment/private-ai-model-server).
+
+## Settings the installer writes
+
+| Variable | Default | What it does |
+|---|---|---|
+| `PIPESHUB_AI_MODE` | `cpu` | Holds the deployment to Private modes. Read at start. |
+| `PIPESHUB_PRIVATE_AI_MODES` | `true` | Offers the Private modes to admins. |
+| `PIPESHUB_LOCAL_LLM_URL` | `http://local-llm:8080/v1` | The bundled model server. |
+| `LOCAL_LLM_API_KEY`, `LOCAL_LLM_API_KEY_FILE` | Generated, `./local-ai/api-key` | The server's key: the app reads the first, the server the file. |
+| `LOCAL_LLM_GID` | Your group, or the server's own user as root | The group that may read the key file. |
+| `LOCAL_LLM_MODELS_DIR`, `LOCAL_LLM_MODEL_FILE` | `./local-ai/models`, `gemma-4-E4B_q4_0-it.gguf` | Where the model is and which file the server loads. The only other pinned file is `gemma-4-26B_q4_0-it.gguf` (14.4 GB), which needs `LOCAL_LLM_MEMORY_LIMIT` of at least `16G`. |
+| `LOCAL_LLM_SLOTS`, `LOCAL_LLM_CTX` | `2`, `16384` | Conversations served at once, and the context split across them (16,384 / 2 = 8,192 tokens each). |
+| `LOCAL_LLM_THREADS` | See above | Chat model threads. |
+| `LOCAL_LLM_MEMORY_LIMIT` | `12G` | Memory of the model server, never swapped. |
+| `EMBEDDING_SERVER_RUNTIME`, `EMBEDDING_SERVER_MAX_SEQ_LENGTH` | `openvino`, `384` | The CPU embedder: int8 weights, a 384-token window. New installs only. |
+| `EMBEDDING_SERVER_RERANK_THREADS`, `EMBEDDING_SERVER_THREADS` | See above | Reranker and embedder threads. |
+
+Later runs, `--reconfigure` and `--upgrade` included, keep all of these. Only `--ai-mode` changes them. To apply a hand edit, run `docker compose up -d` from the install directory.
+
+<Warning>
+On an existing install, `--ai-mode cpu` leaves the embedder as it is. Changing the embedding runtime means re-indexing, because the stored vectors were made with the old one.
+</Warning>
+
+## Check it
+
+```bash
+docker compose ps local-llm         # healthy once the weights are loaded (up to a few minutes on a cold host)
+docker compose logs -f local-llm
+```
+
+The server is on an internal network that only the app joins, and it refuses requests without its key. It publishes no port on the host.
+
+## Related
+
+- [AI modes](/ai-models/ai-modes)
+- [Model server on its own machine](/deployment/private-ai-model-server)
+- [Offline and air-gapped models](/deployment/private-ai-offline)
+- [Scanned PDFs and OCR](/scanned-pdfs)
+- [Private AI troubleshooting](/deployment/private-ai-troubleshooting)
+- [System requirements](/deployment/system-requirements)

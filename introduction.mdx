@@ -1,6 +1,6 @@
 ---
 title: "Introduction"
-description: "An open-source context layer for AI agents and an enterprise search platform: permission-aware search and cited answers across Slack, Drive, Jira, Confluence and dozens of other apps. Self-hosted or Cloud."
+description: "An open-source context layer for AI agents and an enterprise search platform: permission-aware search and cited answers across Slack, Drive, Jira, Confluence and dozens of other apps. Self-hosted, private or Cloud."
 icon: "arrow-right-to-arc"
 ---
 
@@ -10,9 +10,20 @@ icon: "arrow-right-to-arc"
 
 Company knowledge is spread across Slack, Google Drive, Jira, Confluence, GitHub, Microsoft 365 and dozens of other apps. PipesHub connects to them and indexes their content into a knowledge graph and a search index. Where a connector can read who can see what in the app, PipesHub follows those permissions. Some connectors can't, and then more people can search the content than can open it in the app. For example, with a team connector for S3-compatible storage (including MinIO), Azure Blob or Azure Files, everyone in your organization can search the synced files. The same is true of a team SMB connector in the open-source edition, and the Notion team connector makes synced pages searchable by every member of that Notion workspace. This list is not complete: before you connect restricted content, read the visibility rules on that connector's own page, such as the table for [Google Drive](/connectors/google-workspace/drive/drive).
 
-Your people use it as **enterprise search**: ask in plain language and get answers with citations to the exact source. Your AI agents use the same context through **MCP**, the SDKs and the API, so Claude Code, Cursor or your own agents answer from company knowledge instead of guessing. You can also build agents that act in those apps, without code.
+Your people use it as **enterprise search**: ask in plain language and get answers with citations to the exact source. Your AI agents use the same context through **MCP**, the SDKs and the API, so Claude Code, Cursor or your own agents answer from company knowledge instead of guessing. You can also build agents that act in those apps and in any app with an MCP server, without code. See [MCP servers in agents](/agent-guide/mcp-servers).
 
 Run it yourself (Apache 2.0) or use [PipesHub Cloud](https://app.pipeshub.com/?ref=docs).
+
+#### Who it is for
+
+| You are looking for | PipesHub gives you |
+| --- | --- |
+| **Enterprise AI search** or an **open-source Glean alternative** | Search and cited answers across your apps, following each source's permissions. See [How PipesHub compares](/compare/overview). |
+| **Enterprise RAG** for your own app or agent | The [Retrieval API](/developer/retrieval-api), SDKs and MCP return permission-filtered passages with citations, so you do not build chunking and a vector database yourself. |
+| **Private or self-hosted AI** | Docker Compose or Kubernetes in your own cloud or data centre, with any of about 20 LLM providers, including local models through [Ollama](/ai-models/llm/ollama) or [vLLM](/ai-models/llm/vllm). See [Reference architecture](/deployment/reference-architecture). |
+| **Company context for coding agents** (Claude Code, Codex, Cursor, Gemini CLI) | One remote MCP server over every connected source. See [For coding agents](/for-agents). |
+
+Proof and limits are published: [Benchmarks](/benchmarks/overview), [Permissions and freshness by connector](/connectors/permissions-matrix), [Security and privacy](/security-and-privacy).
 
 PipesHub Agents are built on top of PipesHub Actions, which connect with enterprise apps to automate any task.
 
@@ -106,7 +117,7 @@ In two and a half minutes: Claude Code answering from Jira, Slack, GitHub and Dr
 
 PipesHub is measured on a public benchmark and on its own tests. Every result links to its source and says what the test does not show.
 
-- **#1 on EnterpriseRAG-Bench.** PipesHub scores **93.24** overall on the public Hugging Face leaderboard, which has 500 questions over about 500,000 company documents. OpenAI File Search scores 61.03, Amazon Q 48.96, Azure AI Search 48.42 and Vertex AI Search 41.87. Leaderboard read on 16 November 2026.
+- **93.24 on EnterpriseRAG-Bench.** PipesHub scores **93.24** overall on the public Hugging Face leaderboard, which has 500 questions over about 500,000 company documents. OpenAI File Search scores 61.03, Amazon Q 48.96, Azure AI Search 48.42 and Vertex AI Search 41.87. PipesHub ranked first of 43 entries on 16 November 2026 and is 5th of 47 as of 7 December 2026.
 - **92.7% on FRAMES.** PipesHub's agent loop answered 92.7% of Google's 824 multi-hop questions correctly, against 78.9% for the best of 18 RAG pipelines. PipesHub ran this test itself.
 - **An index beats calling each app.** With the same Claude model, searching one PipesHub index found more of the facts a correct answer needs than calling each app directly (Sonnet: 89% against 65%), and it was faster and cheaper. This is PipesHub's own test, run on its own company data.
 - **Code graph and PDF parsing.** PipesHub's code graph ranked first of four tools on relationship accuracy, and in PipesHub's own speed test its opt-in pdfplumber PDF parser took about half the median time per page of Docling. Docling is still the default for text PDFs of 30 pages or fewer.
@@ -115,13 +126,13 @@ See [Benchmarks](/benchmarks/overview) for the numbers, how each test was run an
 
 ## Unmatched Value of PipesHub
 - **Choose Any Model, Your Way** – Bring your preferred deep learning models for both indexing and inference with total flexibility.
-- **Real-Time or Scheduled Indexing** – Index data on a schedule you set, or sync it when you need it.
+- **Scheduled Indexing, Plus Uploads** – Connectors sync on a schedule you set, or when you need it, and pick up changes incrementally; files you upload are indexed straight away. See [Permissions and freshness by connector](/connectors/permissions-matrix).
 - **Access-Driven Visibility** – Where a connector can read a source's permissions, PipesHub follows them. Each connector's page says who can search what it syncs, including connectors that can't follow source permissions and exceptions such as the person who sets up Slack.
-- **Built-In Data Security** – You can self-host to keep data in your own environment.
-- **Deploy Anywhere** – Fully supports both on-premise and cloud-based deployments.
-- **Knowledge Graph Backbone** – All data is seamlessly structured into a powerful knowledge graph.
-- **Enterprise-Grade Connectors** – Connectors that sync on a schedule. Who can search the synced content depends on the connector.
-- **Modular & Scalable Architecture** – Every service is loosely coupled to scale independently and adapt to your needs.
+- **Your Data, Your Deployment** – Self-host it and choose where models run; see [Security and privacy](/security-and-privacy) for what is encrypted, what is logged, and how to turn off product telemetry.
+- **Deploy Anywhere** – Docker Compose or Kubernetes, in your cloud, your data centre or an isolated network.
+- **Knowledge Graph Backbone** – All data is structured into a knowledge graph.
+- **30+ Connectors** – Slack, Google Workspace, Microsoft 365, Atlassian, Salesforce, ServiceNow, GitHub and more, each with a page that states its permission model.
+- **Modular Services** – Separate services for connectors, indexing and query, packaged together by default; see [Reference architecture](/deployment/reference-architecture) for what can run with several replicas today.
 
 ## Roadmap
 

@@ -16,13 +16,13 @@ embed_rate.bound_by_records  limit_used_pct=61  window=91  in_flight_pct=60
 
 | Bound by | What it means |
 | --- | --- |
-| `records` | The process has too few batches to send at once, so it uses less of the limit than it is allowed. Its slots are idle and it is not waiting on the provider. |
+| `records` | The process has too few batches to send at once, so it uses less of the limit than it is allowed. Its slots are idle and it is not waiting on the provider. To use more of the limit, give the process more records at once: run more indexing workers or replicas, or index more records in parallel. A single small record cannot fill the limit however it is tuned. |
 | `rate` | The shared limit is the bottleneck. This is the intended state when the provider is fully used. |
 | `bytes` | The memory set aside for vectors in flight (`EMBEDDING_VECTOR_BUFFER_BYTES`) is too small for the batches the process needs. |
 | `window` | The process reached its cap on batches in flight (`EMBEDDING_INFLIGHT_PER_PROCESS`, 128 by default). |
 
-Metrics on the operator metrics port of the indexing service: `pipeshub_embed_rate_limit_used_ratio` (the share of the limit the process's key uses, estimated for the fleet), `pipeshub_embed_rate_bound{by="rate"|"window"|"bytes"|"records"}` (1 for the one that holds the key down) and `pipeshub_embed_rate_supply_bound_total` (how often the `records` line was written). They are served only by a process that holds a key with a rate limit.
+Metrics on the operator metrics port of the indexing service (port 9091 unless `PIPESHUB_METRICS_PORT` is set; path `/metrics`; the port listens on all addresses by default, so scrape it from inside the cluster or container network): `pipeshub_embed_rate_limit_used_ratio` (the share of the limit the process's key uses, estimated for the fleet), `pipeshub_embed_rate_bound{by="rate"|"window"|"bytes"|"records"}` (1 for the one that holds the key down) and `pipeshub_embed_rate_supply_bound_total` (how often the `records` line was written). They are served only by a process that holds a key with a rate limit.
 
 ## Batch size
 
-With a tokens-per-minute limit, indexing sends batches of up to half a second of the limit (for 1,000,000 tokens per minute, about 7,000 tokens), instead of a fixed 50 documents. A model with a lower limit gets smaller batches.
+With a tokens-per-minute limit, indexing sends batches of up to half a second of the limit (85% of the limit is the target, so for 1,000,000 tokens per minute, half a second of 85% is about 7,000 tokens), instead of a fixed 50 documents. A model with a lower limit gets smaller batches.

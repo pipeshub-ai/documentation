@@ -16,7 +16,7 @@ On every start, the parsing and extraction services look for two exact keys. The
 
 | Key | What the service does | Meaning |
 | --- | --- | --- |
-| `/services/aiModels` | Logs one warning, `config.unscoped_org_key_present`, with the state of the migration backup (`present`, `absent`, `not_applicable` or `unknown`). Sets the metric `pipeshub_unscoped_org_keys{key="/services/aiModels"}` to 1. | A legacy key exists. Check it with the list below. **Do not delete it by hand.** A supported command for removing it safely ships later. |
+| `/services/aiModels` | Logs one warning, `config.unscoped_org_key_present`, with the state of the migration backup (`present`, `absent`, `not_applicable` or `unknown`). Sets the metric `pipeshub_unscoped_org_keys{key="/services/aiModels"}` to 1. | A legacy key exists. Check it with the list below. **Do not delete it by hand.** |
 | `/services/storage` | Logs one info line, `config.install_default_present`. Sets `pipeshub_unscoped_org_keys{key="/services/storage"}` to 1. | Expected. It holds the install-wide default storage settings, used for organizations with none of their own. **Do not remove it.** It never raises an alert. |
 
 If the check itself fails (the store could not be read), the service logs `config.unscoped_org_key_check_failed` and sets `pipeshub_worker_org_check_failed{key=...}` to 1. The answer is then unknown, not "absent".
@@ -34,9 +34,9 @@ Below, `<full key>` means this form.
 
 | Question | Redis | etcd | PostgreSQL key-value store |
 | --- | --- | --- | --- |
-| Is the legacy key there, and how big is it? | `EXISTS <full /services/aiModels>`, then `STRLEN` on the same key | `etcdctl get --keys-only /services/aiModels` (no `--prefix`) | `SELECT key, octet_length(value) FROM platform.kv_entries WHERE key = '/services/aiModels'` |
+| Is the legacy key there, and how big is it? | `EXISTS <full /services/aiModels>`, then `STRLEN` on the same key | Whether it is there: `etcdctl get --keys-only /services/aiModels` (no `--prefix`). etcd has no command that reports a size without reading the value, so the size is not available here | `SELECT key, octet_length(value) FROM platform.kv_entries WHERE key = '/services/aiModels'` |
 | Did the migration from the open-source edition keep a copy? | `EXISTS oss-to-ee-backup:<full /services/aiModels>` | Not applicable | Not applicable |
-| When did that migration run? | MongoDB: `db.eeMigrations.findOne({_id: "/migrations/oss_to_ee_v1"}, {started: 1, done: 1})`. Otherwise `EXISTS <full /migrations/oss_to_ee_v1>` | | |
+| Did that migration finish, and when? | With MongoDB: `db.eeMigrations.findOne({_id: "/migrations/oss_to_ee_v1"}, {started: 1, done: 1, at: 1})` (`started` and `at` are milliseconds since 1970). Without it the time is not available, and `EXISTS <full /migrations/oss_to_ee_v1>` says only whether a marker exists | Time not available. `etcdctl get --keys-only /migrations/oss_to_ee_v1` says only whether a marker exists | Time not available. `SELECT key FROM platform.kv_entries WHERE key = '/migrations/oss_to_ee_v1'` says only whether a marker exists |
 | How many live organizations are there? | MongoDB: `db.org.countDocuments({isDeleted: {$ne: true}})`. PostgreSQL document store: `SELECT count(*) FROM identity.orgs WHERE NOT is_deleted` | same | same |
 | Which organizations have their own models? | `EXISTS <full <orgId>/services/aiModels>` for each organization | `etcdctl get --keys-only <orgId>/services/aiModels` | `SELECT key FROM platform.kv_entries WHERE key = '<orgId>/services/aiModels'` |
 

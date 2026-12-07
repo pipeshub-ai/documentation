@@ -63,6 +63,16 @@ PipesHub treats a PDF as scanned when at least half of the pages it checks have 
 
 OCR makes one model call per page, so a scan longer than 500 pages is refused.
 
+### Pages without a text layer in a text PDF
+
+A PDF that is mostly text can still hold pages with no text layer, such as a schedule or chart whose text is drawn as outlines, or a page that is one picture of text. PipesHub finds these pages and reads only them with the same multimodal model, then indexes the result in place of that page's text. The other pages are not touched, and the file is not treated as a scan.
+
+- At most 25 pages of one file are read this way, the ones with the most drawn content first. Change the limit with `PDF_PAGE_OCR_MAX_PAGES`; `0` turns it off. When parsing runs in its own container, set it there too.
+- Each page read costs one model call, or up to three if the model fails on it. A page the model refuses, or can't read, is indexed as it was parsed, and the record's note lists its page number.
+- If no multimodal model is set up, the pages stay as parsed and the note lists them. If the model provider is down, the file waits and is retried instead of being indexed with empty pages.
+- This applies to files read by the PdfPlumber parser, in the app and in a separate parsing container. Files read by Docling are not affected.
+- After indexing, the record's OCR flag is true only when the whole file was read as a scan. A text PDF with a few pages read this way shows false.
+
 ## Password-protected files
 
 PipesHub can't read a file that needs a password to open. These files get the status **Password protected**:

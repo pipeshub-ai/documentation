@@ -138,6 +138,8 @@ Leave these unset unless you are tuning a known bottleneck. Empty values let the
 | `EMBEDDING_SERVER_QUERY_RESERVED_SLOTS` | Embedding slots kept for search queries. Default: empty (1). |
 | `EMBEDDING_SERVER_MODEL_IDLE_SECONDS` | Seconds before an unused local embedding model is unloaded; `0` keeps it loaded. Default: empty (900). |
 | `PARSE_MAX_ORG_SHARE` | Share of a parse pool one organization may hold while another waits. Default: empty (0.5). |
+| `PARSE_DRAIN_REQUEUE_LIMIT` | Indexing service. How many times, for each revision of a record's content, a parse cut short because the parsing service was stopping is handed back to the queue without using up a delivery attempt. Past the limit, the cut counts as a failed attempt (see `MAX_DELIVERY_ATTEMPTS`). Default: `3`. |
+| `PARSING_DRAIN_ANSWER_SECONDS` | Parsing service. How long after shutdown starts a parse that is still running is answered with a "service is stopping" response, so the client can send it again. Keep it below the container's stop grace period. The Helm chart sets it to the parsing pod's `terminationGracePeriodSeconds` minus 20 seconds, never under 5. With Docker Compose, raise `stop_grace_period` (default 10 seconds) to at least this value plus 20 seconds, with a Compose override (`PIPESHUB_COMPOSE_OVERRIDES`). Default: `60`. |
 
 `env.template` also lists `GOVERNOR_*` and `INDEXING_SPLIT_LEASE_POOLS` resource-governor settings. Leave them empty.
 

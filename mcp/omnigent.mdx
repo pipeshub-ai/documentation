@@ -9,7 +9,7 @@ icon: "/logo/omnigent.svg"
 Each person uses **their own** PipesHub [personal access token](/developer/personal-access-tokens), so results respect their own permissions. Never share one token across a team.
 
 <Note>
-  **Attach with a bearer token, not an OAuth app.** Cursor and Claude Code use a registered OAuth app with a static client ID and secret. Omnigent's MCP attach takes an `Authorization` header, and its browser-OAuth path relies on dynamic client registration, which is off on a PipesHub instance unless an administrator enables it (see [Dynamic Client Registration](/developer/oauth2#dynamic-client-registration)), so a PAT is the working credential here.
+  **Attach with a personal access token.** Omnigent's MCP connection takes an `Authorization` header, and Omnigent does not sign in to MCP servers through the browser, so a personal access token is the credential to use.
 
   To be clear about identity: an OAuth app using the **authorization code** flow *does* run as the signed-in user, exactly like a PAT. A `client_credentials` token instead acts as the service account bound to the app. See [Unattended runs](#unattended-runs).
 </Note>
@@ -28,11 +28,13 @@ Your PipesHub instance must be reachable from wherever the agent runs. A laptop-
 ## Create a token
 
 1. Sign in to PipesHub
-2. Go to **Workspace-settings**
-3. Select **Personal Access Tokens** under the **Developer Settings** section
-4. Click **New token**, pick an expiry and the default scope set
+2. Go to **Personal settings**
+3. Select **Personal access tokens** under **Developer settings**
+4. Click **New token**, pick an expiry (7, 30, 90 or 365 days) and keep the default scopes
 
 The token is shown once and starts with `phpat_`. The panel also gives you a ready-to-paste block containing both values used below.
+
+The default scopes cover searching, reading records and the code tools. To let the agent use `pipeshub_chat`, also tick `conversation:chat`; to run your org's agents through it, tick `agent:read` and `agent:execute` as well. **Change access** on the token's row limits it to the sources you pick, without replacing it.
 
 ## Attach it to a session
 
@@ -70,7 +72,7 @@ omnigent run path/to/your-agent/
 ```
 
 <Note>
-  `${VAR}` expansion in the `url` field requires Omnigent **v0.10.0 or later**. On older versions only `headers` expands — put the URL in literally, or upgrade.
+  `omnigent run` fills in `${VAR}` in the `url` field from Omnigent **v0.17.0**. On older versions only `headers` expands — put the URL in literally, or upgrade.
 </Note>
 
 ## Make it search instead of guess
@@ -78,8 +80,9 @@ omnigent run path/to/your-agent/
 An agent with search tools will still answer from its own training data unless told not to. Put something like this in the agent's `AGENTS.md`:
 
 ```markdown
-1. Search before answering. Don't answer from training data when the question
-   is about internal or company-specific information.
+1. Search before answering, then read the records that matter in full. Don't
+   answer from training data when the question is about internal or
+   company-specific information.
 2. Cite what you used, so the reader can verify it at the source.
 3. Say when you can't find something. A confident answer with no real source
    is worse than "I couldn't find that."
@@ -91,25 +94,28 @@ Without point 4 in particular, a broken connection looks identical to a working 
 
 ## What the agent can do
 
-The full tool list is on [Tools Reference](/mcp/tools). The three that matter most:
+The full tool list is on [Tools Reference](/mcp/tools). Which tools a token gets depends on its scopes and on what an admin allows under **Workspace settings → MCP access**. The ones that matter most:
 
 | Tool | Reach for it when |
 | --- | --- |
-| `pipeshub_chat` | The question spans many documents and needs synthesis |
-| `pipeshub_search` | You need to find one specific document |
+| `pipeshub_search` | Finding what's relevant. The default first step |
 | `pipeshub_get_record_content` | The answer needs a document read *in full* — summaries, extractions, "does it mention X" |
+| `pipeshub_chat` | You want PipesHub's own answer (needs `conversation:chat`), or one of your org's agents (also needs `agent:read` and `agent:execute`). Optional |
+| `pipeshub_code_*` | Experimental. Questions about code in an indexed repository: where something is defined, who calls it, what a diff affects, which pull requests changed a file |
 
-That last distinction matters. "Summarize the Q3 review" needs the whole document; a search-only tool will confidently summarize whichever fragments it matched.
+The read step matters. "Summarize the Q3 review" needs the whole document; a search-only answer will confidently summarize whichever fragments it matched.
+
+For a coding agent that only needs the code tools, connect to `${PIPESHUB_MCP_URL}?tools=code`. Once you have an indexed repository, the server then offers just the code tools and their instructions.
 
 ## Troubleshooting
 
-**Every call returns `401`.** The token is expired or revoked. Tokens can be revoked from the same page they're created on, and revocation takes effect immediately.
+**Every call returns `401`.** The token is expired or revoked. Tokens last the 7, 30, 90 or 365 days picked when they were created, and can be revoked from the same page they're created on; revocation takes effect immediately.
 
 **A `phpat_`-prefixed token returns `401` on an older PipesHub.** Instances predating the prefix strip the token differently — upgrade PipesHub, or store the token without the `phpat_` prefix until you do.
 
 **The agent answers but never cites anything.** It probably isn't calling the tools — and on current Omnigent releases a failed MCP connection is not surfaced in the session, so the agent will answer from general knowledge in the same confident tone. Verify the endpoint with the `curl` below, and add instruction 4 above so the agent reports tool failures instead of silently continuing.
 
-**Tools appear but return nothing.** Check the token's scopes — a token only does what you granted it at creation.
+**A tool is missing, or tools return nothing.** Check the token's scopes — a token only does what you granted it — and **Change access** on its row. An admin can also turn tools off under **Workspace settings → MCP access**.
 
 **Verify the endpoint independently of Omnigent:**
 

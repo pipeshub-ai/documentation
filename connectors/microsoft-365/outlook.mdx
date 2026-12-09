@@ -305,7 +305,7 @@ The Outlook connector syncs the following data:
 - Mail is synced only for Microsoft 365 users who also have a PipesHub account with the **same email address**. Add or invite users in PipesHub to include their mailboxes.
 - Users without an Exchange Online mailbox (for example, no Exchange licence) are skipped. They are not reported as failures.
 - Shared mailboxes are synced when the app has the Exchange Online permission and role from [Step 6](#step-6-give-the-app-access-to-shared-mailboxes-in-exchange-online). Use the **Shared Mailboxes** sync filter to pick which ones are synced; it lists the tenant's shared mailboxes, and leaving it empty syncs all of them. The **Users** filter does not apply to shared mailboxes. The **Standard Folders**, **Custom Folders** and **Received Date** filters do.
-- To stop syncing shared mailboxes, remove `Exchange.ManageAsApp` from the app, or leave a mailbox out of the **Shared Mailboxes** filter. A full sync then removes the mail it synced from them. If Exchange Online can't be read on a sync (for example, the role is missing), their mail is kept and not updated that time.
+- To stop syncing shared mailboxes, remove `Exchange.ManageAsApp` from the app and revoke its admin consent (removing the permission alone leaves the consent granted: in **Enterprise applications**, open the app's **Permissions** and revoke it), or leave a mailbox out of the **Shared Mailboxes** filter. The next full sync that finishes without read errors then removes the mail it synced from them. If Exchange Online can't be read on a sync (for example, the role is missing), their mail is kept and not updated that time.
 
 ## Useful Links
 
@@ -378,7 +378,7 @@ People are matched to PipesHub accounts by email (their `mail` or user principal
   - A Full Access **Deny** also removes folder access.
   - If an entry names someone the connector can't identify, such as a name shared by two people, that folder is granted only to the people named in their own entries.
 - Only people who have a mailbox of their own get access to someone else's mail, since only they can open it in Outlook.
-- Access is read again on every sync, so a person removed from a mailbox or folder loses access after the next sync. If a shared mailbox's access can't be read on a sync, the mailbox keeps the access from the previous sync and is not synced that time. If a user mailbox's access or its folder permissions can't be read, only its owner (and the Full Access holders, if those were read) get it that time. If the list of users or of the people who have a mailbox can't be read in full, every mailbox keeps the access from the previous sync.
+- Access is read again on every sync, so a person removed from a mailbox or folder loses access after the next sync. If a shared mailbox's access can't be read on a sync, the mailbox keeps the access from the previous sync and is not synced that time. If a user mailbox's Full Access or its folder permissions can't be read, the mailbox and its folders keep the access from the previous sync. If the list of users or of the people who have a mailbox can't be read in full, every mailbox keeps the access from the previous sync.
 - Not synced: archive mailboxes and public folders.
 - A user mailbox converted to a shared mailbox is then granted to its Full Access holders instead of its former owner.
 - Reading folder permissions takes one Exchange Online call per folder of each mailbox on every sync, so syncs of large tenants take longer once Step 6 is done.

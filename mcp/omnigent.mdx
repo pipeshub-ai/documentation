@@ -9,7 +9,7 @@ icon: "/logo/omnigent.svg"
 Each person uses **their own** PipesHub [personal access token](/developer/personal-access-tokens), so results respect their own permissions. Never share one token across a team.
 
 <Note>
-  **Attach with a personal access token.** Omnigent's MCP connection takes an `Authorization` header; it does not yet sign in to MCP servers through the browser. That is proposed in [omnigent-ai/omnigent#4400](https://github.com/omnigent-ai/omnigent/pull/4400), and PipesHub is ready for it: [dynamic client registration](/developer/oauth2#dynamic-client-registration) is on by default, so Omnigent will be able to register itself with no OAuth app to create.
+  **Attach with a personal access token.** Omnigent's MCP connection takes an `Authorization` header, and Omnigent does not sign in to MCP servers through the browser, so a personal access token is the credential to use.
 
   To be clear about identity: an OAuth app using the **authorization code** flow *does* run as the signed-in user, exactly like a PAT. A `client_credentials` token instead acts as the service account bound to the app. See [Unattended runs](#unattended-runs).
 </Note>
@@ -34,7 +34,7 @@ Your PipesHub instance must be reachable from wherever the agent runs. A laptop-
 
 The token is shown once and starts with `phpat_`. The panel also gives you a ready-to-paste block containing both values used below.
 
-The default scopes cover searching, reading records and the code tools. To let the agent use `pipeshub_chat`, also tick `conversation:chat`. **Change access** on the token's row limits it to the sources you pick, without replacing it.
+The default scopes cover searching, reading records and the code tools. To let the agent use `pipeshub_chat`, also tick `conversation:chat`; to run your org's agents through it, tick `agent:read` and `agent:execute` as well. **Change access** on the token's row limits it to the sources you pick, without replacing it.
 
 ## Attach it to a session
 
@@ -100,7 +100,7 @@ The full tool list is on [Tools Reference](/mcp/tools). Which tools a token gets
 | --- | --- |
 | `pipeshub_search` | Finding what's relevant. The default first step |
 | `pipeshub_get_record_content` | The answer needs a document read *in full* — summaries, extractions, "does it mention X" |
-| `pipeshub_chat` | You want PipesHub's own answer, or one of your org's agents. Optional, and needs `conversation:chat` |
+| `pipeshub_chat` | You want PipesHub's own answer (needs `conversation:chat`), or one of your org's agents (also needs `agent:read` and `agent:execute`). Optional |
 | `pipeshub_code_*` | Experimental. Questions about code in an indexed repository: where something is defined, who calls it, what a diff affects, which pull requests changed a file |
 
 The read step matters. "Summarize the Q3 review" needs the whole document; a search-only answer will confidently summarize whichever fragments it matched.

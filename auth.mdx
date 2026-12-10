@@ -77,7 +77,7 @@ Allow users to sign in with their Microsoft accounts using OAuth 2.0. Sign-in wi
 <Tab title="SAML SSO">
   ## Enterprise single sign-on using Security Assertion Markup Language (SAML)
 
-  <Note>SAML SSO is available in the Enterprise edition only.</Note>
+  <Note>SAML SSO needs a license key that includes it: **Business** (see [Editions](/editions)) or the Enterprise edition.</Note>
 
 ### For more info, refer to [SAML SSO](/auth/saml).
 
@@ -108,14 +108,19 @@ These rules apply whichever methods you turn on.
 
 ## SAML SSO and OAuth / OIDC
 
-**SAML SSO** and **generic OAuth / OIDC** sign-in are available in the Enterprise edition only. The open-source edition offers password, one-time password, Google and Microsoft sign-in. Azure AD sign-in is part of Microsoft sign-in.
+Community Edition offers password, one-time password, Google and Microsoft sign-in. Azure AD sign-in is part of Microsoft sign-in.
 
-If you move from an edition that had SAML or OAuth turned on to the open-source edition:
+- **SAML SSO** needs a license key that includes it: **Business** or the Enterprise edition. See [Editions](/editions).
+- **Generic OAuth / OIDC** sign-in is in the Enterprise edition only.
 
-- **Saved sign-in policies are rewritten once, at startup.** SAML and OAuth are taken out of every step, and a step left with no method is dropped. If the policy offers no password sign-in, password sign-in is added to the first step, so nobody is locked out.
-- **Your saved SAML and OAuth settings are kept** but not used.
+**Without a key that includes SAML**, a saved SAML setup is kept but held back: nobody can sign in with it, and the sign-in policy is read as if SAML were not in it. If that leaves a step with no way in, password sign-in is offered there. Install a key that includes SAML and it works again, as it was saved. Adding SAML to a policy without such a key is refused.
 
-People who signed in only through SAML or OAuth have no password. Unless they also use Google, Microsoft or one-time password sign-in, they need to set one:
+**If you move from an edition that had generic OAuth turned on:**
+
+- **Saved sign-in policies are rewritten once, at startup.** OAuth is taken out of every step, and a step left with no method is dropped. If the policy offers no password sign-in, password sign-in is added to the first step, so nobody is locked out.
+- **Your saved OAuth settings are kept** but not used.
+
+People who signed in only through SAML or OAuth have no password while those are unavailable. Unless they also use Google, Microsoft or one-time password sign-in, they need to set one:
 
 - **With email (SMTP) set up:** they use **Forgot password** on the sign-in page. See [SMTP](/smtp).
 - **Without email:** whoever runs the server creates a single-use link and sends it to the person. The link expires after the same time as a Forgot password email.

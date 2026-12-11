@@ -1,0 +1,73 @@
+---
+title: "Unscoped AI settings"
+description: "Check for AI model settings stored without an organization, and what the parsing and extraction services do about them"
+icon: "shield-check"
+---
+
+<Note>This page applies to the Enterprise edition only.</Note>
+
+In the Enterprise edition, each organization keeps its own AI model settings under its own key (`<orgId>/services/aiModels`). Older installs, and installs moved over from the open-source edition, may also hold a single key with no organization in front of it: `/services/aiModels`. This page calls it the legacy key.
+
+The parsing and extraction services read only the settings of the organization named in the request's service token. They never read the legacy key. If a request reaches them with no organization, they refuse the read and count it.
+
+## What you will see
+
+On every start, the parsing and extraction services look for two exact keys. They check that the key exists and nothing more: they do not decrypt, change, move or delete anything, and they never log a value.
+
+| Key | What the service does | Meaning |
+| --- | --- | --- |
+| `/services/aiModels` | Logs one warning, `config.unscoped_org_key_present`, with the state of the migration backup (`present`, `absent`, `not_applicable` or `unknown`). Sets the metric `pipeshub_unscoped_org_keys{key="/services/aiModels"}` to 1. | A legacy key exists. Check it with the list below. **Do not delete it by hand.** |
+| `/services/storage` | Logs one info line, `config.install_default_present`. Sets `pipeshub_unscoped_org_keys{key="/services/storage"}` to 1. | Expected. It holds the install-wide default storage settings, used for organizations with none of their own. **Do not remove it.** It never raises an alert. |
+
+If the check itself fails (the store could not be read), the service logs `config.unscoped_org_key_check_failed` and sets `pipeshub_worker_org_check_failed{key=...}` to 1. The answer is then unknown, not "absent".
+
+## Check an install
+
+Run these read-only. Never run `KEYS`, `SCAN`, `GET`, `DUMP` or `MONITOR` on Redis, an `--prefix` read on etcd, or any command that prints a value, and never decrypt anything.
+
+**Redis full key.** The key as Redis stores it is `[<REDIS_KEY_NAMESPACE>:]<REDIS_KV_PREFIX><key>`, where the prefix defaults to `pipeshub:kv:`.
+
+- With no namespace and the default prefix: `pipeshub:kv:/services/aiModels`. The backup the migration may have left is `oss-to-ee-backup:pipeshub:kv:/services/aiModels`.
+- With `REDIS_KEY_NAMESPACE=ns1`: `ns1:pipeshub:kv:/services/aiModels`, and `oss-to-ee-backup:ns1:pipeshub:kv:/services/aiModels`.
+
+Below, `<full key>` means this form.
+
+| Question | Redis | etcd | PostgreSQL key-value store |
+| --- | --- | --- | --- |
+| Is the legacy key there, and how big is it? | `EXISTS <full /services/aiModels>`, then `STRLEN` on the same key | Whether it is there: `etcdctl get --keys-only /services/aiModels` (no `--prefix`). etcd has no command that reports a size without reading the value, so the size is not available here | `SELECT key, octet_length(value) FROM platform.kv_entries WHERE key = '/services/aiModels'` |
+| Did the migration from the open-source edition keep a copy? | `EXISTS oss-to-ee-backup:<full /services/aiModels>` | Not applicable | Not applicable |
+| Did that migration finish, and when? | With MongoDB: `db.eeMigrations.findOne({_id: "/migrations/oss_to_ee_v1"}, {started: 1, done: 1, at: 1})` (`started` and `at` are milliseconds since 1970). Without it the time is not available, and `EXISTS <full /migrations/oss_to_ee_v1>` says only whether a marker exists | Time not available. `etcdctl get --keys-only /migrations/oss_to_ee_v1` says only whether a marker exists | Time not available. `SELECT key FROM platform.kv_entries WHERE key = '/migrations/oss_to_ee_v1'` says only whether a marker exists |
+| How many live organizations are there? | MongoDB: `db.org.countDocuments({isDeleted: {$ne: true}})`. PostgreSQL document store: `SELECT count(*) FROM identity.orgs WHERE NOT is_deleted` | same | same |
+| Which organizations have their own models? | `EXISTS <full <orgId>/services/aiModels>` for each organization | `etcdctl get --keys-only <orgId>/services/aiModels` | `SELECT key FROM platform.kv_entries WHERE key = '<orgId>/services/aiModels'` |
+
+If the legacy key is present, contact support before changing anything.
+
+## What changes for requests
+
+- A request with a service token for organization A uses organization A's settings, including settings it inherits from a parent organization. If the organization has none, you get the normal "No AI model is set up" message, as on the other services.
+- A signed-in session token sent to a parsing or extraction route is answered with `503` and a `Retry-After: 5` header. These routes accept service tokens only. Before this change the answer was `403`.
+- A key written without a leading `/` is refused on these services.
+
+## Alerts
+
+Both services serve `/metrics`. Scrape the parsing port and the extraction port. Each refusal is counted in `pipeshub_worker_org_context_refusals_total{kind,key_kind}`:
+
+- `kind="missing"`: a read with no organization bound. `key_kind` is the first two parts of the key (`/services/aiModels`, `/services/storage`, `/services/inheritance`, `/services/platform/sessionEnded`, `/services/platform` for any other platform key, or `other`).
+- `kind="key_form"`: a key without a leading `/` (`key_kind="none"`).
+
+The counters are kept per server process. A pod that runs several server processes reports the one that answered the scrape, so run one server process per pod where you rely on them.
+
+The rule file and an optional Helm `PrometheusRule` define four alerts:
+
+| Alert | Severity | When |
+| --- | --- | --- |
+| `PipeshubUnscopedOrgKeyPresent` | warning | The legacy key exists, or the check could not be made, for 10 minutes. The storage default never raises it. |
+| `PipeshubWorkerOrgContextMissing` | warning | A settings read was refused for lack of an organization (or a malformed key) in the last 15 minutes, other than the session-token case below. Some parsing steps carry on without a model when this happens, so the alert is how you find out. |
+| `PipeshubWorkerSessionTokenRefused` | info | A session token was sent to a parsing or extraction route (`key_kind="/services/platform/sessionEnded"`). Usually a misrouted client. |
+| `PipeshubWorkerOrgMetricsAbsent` | warning | Either service's `/metrics` has not been scraped for 15 minutes (each service reports `pipeshub_worker_org_service_info{service=...}`). The other alerts cannot see that service's refusals. |
+
+To install the `PrometheusRule` with the Helm chart, set `workerOrgSettings.prometheusRule.enabled=true`. It needs the Prometheus Operator and a scrape of both services' `/metrics`.
+
+## PostgreSQL key-value store with a separate login per service
+
+If you run the PostgreSQL key-value store with a separate login for each service and enforced key access, the parsing and extraction services cannot read organization settings yet, and AI features on those services report no model. Keep `USE_PARSING_SERVICE=false` on such installs.

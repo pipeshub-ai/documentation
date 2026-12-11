@@ -71,6 +71,18 @@ The secret portion of your AWS credentials.
 
 **Security Note:** Your secret key should be kept secure and never shared publicly. PipesHub securely stores your credentials.
 
+### Endpoint URL
+
+An optional address for the Bedrock runtime API. Leave it empty to use the regional endpoint for the region you entered, which is the right choice for most setups.
+
+Set it when PipesHub must reach Bedrock through a specific address instead of the public regional one:
+- **A private VPC endpoint.** You created an interface VPC endpoint (AWS PrivateLink) for `bedrock-runtime` and private DNS is not turned on for it, so the regional host name does not resolve to the endpoint from your private network. With private DNS on, leave the field empty: the regional name already resolves to the endpoint.
+- **A proxy or gateway in front of Bedrock** that speaks the Bedrock runtime API.
+
+**Example:** `https://vpce-0123456789abcdef0-abcd1234.bedrock-runtime.us-east-1.vpce.amazonaws.com`
+
+The field applies only to model calls (the `bedrock-runtime` client). The Region is still required: requests are signed for it. Link-local and cloud metadata addresses are always refused. If your deployment sets `PIPESHUB_BLOCK_PRIVATE_ADDRESSES=true`, an endpoint on a private address is refused too (see [Environment variables](/deployment/environment-variables#network-and-security)).
+
 ## Configuration Steps
 
 As shown in the image above:
@@ -81,7 +93,8 @@ As shown in the image above:
 4. Select the appropriate Provider from the dropdown (marked with *)
 5. (Optional) Enter your AWS Access Key ID — leave blank if using an EC2 IAM role
 6. (Optional) Enter your AWS Access Secret Key (leave blank if using an EC2 IAM role)
-7. Click **Add model** to save and validate your credentials
+7. (Optional) Enter an Endpoint URL if PipesHub must reach Bedrock through a private endpoint or a proxy
+8. Click **Add model** to save and validate your credentials
 
 > Region, Model Name, and Provider are required fields. AWS Access Key ID and Secret Key are optional when running PipesHub on EC2 with an appropriate IAM role.
 

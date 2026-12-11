@@ -105,6 +105,18 @@ The secret portion of your AWS credentials.
 
 **Note:** Leave blank if using EC2 IAM role authentication.
 
+### Endpoint URL
+
+An optional address for the Bedrock runtime API. Leave it empty to use the regional endpoint for the region you entered, which is the right choice for most setups.
+
+Set it when PipesHub must reach Bedrock through a specific address instead of the public regional one:
+- **A private VPC endpoint.** You created an interface VPC endpoint (AWS PrivateLink) for `bedrock-runtime` and private DNS is not turned on for it, so the regional host name does not resolve to the endpoint from your private network. With private DNS on, leave the field empty: the regional name already resolves to the endpoint.
+- **A proxy or gateway in front of Bedrock** that speaks the Bedrock runtime API.
+
+**Example:** `https://vpce-0123456789abcdef0-abcd1234.bedrock-runtime.us-east-1.vpce.amazonaws.com`
+
+The field applies only to model calls (the `bedrock-runtime` client). The Region is still required: requests are signed for it. Link-local and cloud metadata addresses are always refused. If your deployment sets `PIPESHUB_BLOCK_PRIVATE_ADDRESSES=true`, an endpoint on a private address is refused too (see [Environment variables](/deployment/environment-variables#network-and-security)).
+
 ### Context Length
 
 Specify the maximum context length for your model (e.g., 128000 for 128K tokens). This helps PipesHub optimize how it handles large documents and conversations.
@@ -134,10 +146,11 @@ As shown in the image above:
 5. If you selected "Other" as provider, enter the Custom Provider Name
 6. (Optional) Enter your AWS Access Key ID — leave blank if using an EC2 IAM role
 7. (Optional) Enter your AWS Access Secret Key — leave blank if using an EC2 IAM role
-8. (Optional) Set the Context Length for your model
-9. (Optional) Enable Multimodal if your model supports text + image inputs
-10. (Optional) Enable Reasoning if your model supports advanced reasoning
-11. Click **Add model** to save and validate your credentials
+8. (Optional) Enter an Endpoint URL if PipesHub must reach Bedrock through a private endpoint or a proxy
+9. (Optional) Set the Context Length for your model
+10. (Optional) Enable Multimodal if your model supports text + image inputs
+11. (Optional) Enable Reasoning if your model supports advanced reasoning
+12. Click **Add model** to save and validate your credentials
 
 > Region, Model Name, and Provider are required fields. AWS Access Key ID and Secret Key are optional when running PipesHub on EC2 with an appropriate IAM role.
 

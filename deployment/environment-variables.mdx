@@ -164,20 +164,20 @@ Leave these unset unless you are tuning a known bottleneck. Empty values let the
 | `CODE_EDGE_BUILD_CHUNK_FILES` | Files whose calls a graph build resolves at a time when it runs in the connector process. Default: empty (2000). |
 | `CODE_GRAPH_SCRATCH_DIR` | Folder where a build too large for the process's memory keeps its scratch tables. Default: empty (a folder under the data directory, never the system temp directory). |
 | `CODE_GRAPH_SCRATCH_LIMIT` | Size limit of the volume `CODE_GRAPH_SCRATCH_DIR` is on, as a Kubernetes quantity, when the volume's limit is enforced by the node and cannot be read as free space. Helm sets it with `codeGraph.scratch.*`. Default: empty. |
-| `PIPESHUB_DATA_DIR` | Where the services keep what must outlive a container. Docker Compose sets it to the data volume, `/data/pipeshub`. Default: empty (`$HOME/.pipeshub`). |
-| `PIPESHUB_MEMORY_BUDGET` | Most memory one graph build may take, as a byte size such as `4Gi`. Default: empty (what the container has free). |
+| `PIPESHUB_DATA_DIR` | Where the services keep what must outlive a container. Docker Compose sets it to the data volume, `/data/pipeshub`. Default: empty. The code graph's scratch tables then go under `$HOME/.pipeshub`, while the indexing spool uses `/data/pipeshub` when that folder exists (and `$HOME/.pipeshub` when it does not). |
+| `PIPESHUB_MEMORY_BUDGET` | Bytes of memory the container's capacity plan may use instead of the container's own limit, such as `4Gi`. Graph builds take their memory from what this leaves free, so it caps all the builds of the process together, not one. Default: empty (the container's limit). |
 | `CODE_EDGE_BUILD_MAX_FAILURES` | Failed attempts before a build is marked failed. Default: empty (6). |
 
 ### Large repositories
 
-There is no limit on the size of a repository's graph. A repository that fits the memory the connector service has free is built in the process, in slices of `CODE_EDGE_BUILD_CHUNK_FILES` files. A larger one is built in bounded steps with its tables on disk, in `CODE_GRAPH_SCRATCH_DIR`: allow about 3.5 KB of disk for each block of the largest repository (12 GB for a 3.5 million block repository). With Helm, set `codeGraph.scratch.maxBlocks` (or `codeGraph.scratch.size`) to give those tables a volume of their own with that size limit; without it they go under the pod's home volume.
+There is no limit on the size of a repository's graph. A repository that fits the memory the connector service has free is built in the process, in slices of `CODE_EDGE_BUILD_CHUNK_FILES` files. A larger one is built in bounded steps with its tables on disk, in `CODE_GRAPH_SCRATCH_DIR`: allow about 3,250 bytes of disk for each block of the largest repository (about 15 GB for 4.5 million blocks). The in-process build is admitted against a separate estimate, about 4.2 KB of memory for each block. With Helm, set `codeGraph.scratch.maxBlocks` (or `codeGraph.scratch.size`) to give those tables a volume of their own with that size limit; without it they go under the pod's home volume.
 
 A repository's graph status can read:
 
 | Status | Meaning |
 |---|---|
 | `partial` | Some files could not be built (their stored facts could not be read). They keep the edges they have and are tried again, at longer intervals up to 6 hours. |
-| `waiting_on_memory` | The build found no memory to start in. It stays owed and is tried again within 10 minutes. |
+| `waiting_on_memory` | The build found no memory to start in. It stays owed and is tried again after a backoff of up to 10 minutes, picked up by the sweep that runs every 10 minutes: within about 21 minutes. |
 | `deferred_disk` | The build found no room on the scratch volume. It stays owed and is tried again later. |
 
 ## Network and security

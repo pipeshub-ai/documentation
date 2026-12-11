@@ -28,7 +28,7 @@ icon: "/logo/outlook.png"
 
 ## Overview
 
-Outlook Personal syncs **one mailbox: the one you sign in with**. It uses delegated Microsoft Graph permissions, so it needs no admin-consented application permissions and reads nothing beyond your own mail. Only you can search what it syncs.
+Outlook Personal syncs **the mailbox you sign in with**, and any shared mailboxes (such as `helpdesk@`) you pick that you can open in Outlook, with Full Access or access to some of their folders. It uses delegated Microsoft Graph permissions, so it needs no admin-consented application permissions and reads only mail you can open yourself. Only you can search what it syncs.
 
 To sync every mailbox in your organization, an administrator sets up the [Outlook](/connectors/microsoft-365/outlook) connector instead.
 
@@ -39,6 +39,7 @@ To sync every mailbox in your organization, an administrator sets up the [Outloo
 | **Mail folders** | Your folders and subfolders (Deleted Items only when selected) |
 | **Emails** | Messages in those folders, within the Received Date filter |
 | **Attachments** | Files attached to the messages. Attached emails and cloud links are skipped |
+| **Shared mailboxes** | The folders, mail and attachments of the shared mailboxes you pick in the **Shared Mailboxes** filter |
 
 ### Authentication
 
@@ -47,6 +48,7 @@ An administrator registers an app in Microsoft Entra and saves it in PipesHub as
 | Permission | Why |
 |------------|-----|
 | `Mail.Read` | Read your mail and folders |
+| `Mail.Read.Shared` | Read the shared mailboxes you pick, if you have access to them |
 | `User.Read` | Read your profile (your email address) |
 | `offline_access` | Keep syncing after the first sign-in (refresh token) |
 
@@ -136,7 +138,7 @@ https://{your_pipeshub_base_url}/connectors/oauth/callback/OutlookPersonal
   />
 </div>
 
-2. Add `Mail.Read`, `User.Read` and `offline_access`. Type each name in the search box and tick it, then click **Add permissions**.
+2. Add `Mail.Read`, `Mail.Read.Shared`, `User.Read` and `offline_access`. Type each name in the search box and tick it, then click **Add permissions**.
 
 <div className="text-center">
   <img
@@ -157,7 +159,7 @@ https://{your_pipeshub_base_url}/connectors/oauth/callback/OutlookPersonal
 </div>
 
 <Note>
-  These are delegated permissions: PipesHub reads only the mailbox of the person who signs in. If you skip step 3 and your organization blocks user consent, Microsoft shows **Need admin approval** when users sign in (see [Troubleshooting](#troubleshooting)).
+  These are delegated permissions: PipesHub reads only the mailboxes the person who signs in can open. If you skip step 3 and your organization blocks user consent, Microsoft shows **Need admin approval** when users sign in (see [Troubleshooting](#troubleshooting)).
 </Note>
 
 ### Step 4: Add the connector in PipesHub
@@ -236,7 +238,8 @@ When you open the connector again, or pick an OAuth app that is already saved, t
 | Filter | Behaviour |
 |--------|-----------|
 | **Received Date** | Only mail received in this window is synced (last 90 days by default). Click **Clear** to sync all mail. |
-| **Mail Folders** | The folders to sync. Leave empty to sync every folder except Deleted Items. Only top-level folders can be picked; their subfolders come with them. |
+| **Mail Folders** | The folders to sync. Leave empty to sync every folder except Deleted Items. Only top-level folders can be picked; their subfolders come with them. This filter applies to your own mailbox only. |
+| **Shared Mailboxes** | Email addresses of shared mailboxes to sync too, such as `helpdesk@contoso.com`. With Full Access, every folder except Deleted Items is synced. With access to some folders only, the standard folders you can open (such as the Inbox) and their subfolders you can open are synced; a custom folder at the top of the mailbox is synced only if you can open the mailbox's top folder. The **Received Date** filter applies. |
 | **Index Emails** / **Index Attachments** | Turn indexing of messages or attachments on or off. |
 
 <div className="text-center">
@@ -274,6 +277,7 @@ The connector page now shows **Sync enabled** turned on and **Full sync in progr
 - **Deleted mail and folders** are removed from search on the next sync. Moving mail to Deleted Items counts as deleting it, unless you sync Deleted Items.
 - **Large attachments**: attachments over 25 MB are listed but not indexed.
 - **Changing a filter** starts a full sync, which removes what is no longer in scope.
+- **Shared mailboxes**: if your access to one is removed, or it is deleted, its mail stays until a full sync finishes without read errors, which removes it. A full sync that hits an error anywhere removes nothing it did not see. Microsoft also refuses access when the connector was authorized without `Mail.Read.Shared` (see [Troubleshooting](#troubleshooting)), and that is treated the same way. If a shared mailbox can't be read for another reason, its mail is kept.
 
 ## Troubleshooting
 
@@ -295,6 +299,8 @@ The connector page now shows **Sync enabled** turned on and **Full sync in progr
     style={{ maxWidth: "420px" }}
   />
 </div>
+
+**A shared mailbox is not synced.** Check that you can open it, or one of its folders, in Outlook (Send As alone is not enough) and that its address in the **Shared Mailboxes** filter is right. Connectors added before shared mailboxes were supported were signed in without `Mail.Read.Shared`: add the permission to the app registration (step 3), open the connector's authentication settings, save them, and click **Authorize** again.
 
 **A personal outlook.com account does not work.** The app registration in step 1 accepts accounts of your organization only.
 

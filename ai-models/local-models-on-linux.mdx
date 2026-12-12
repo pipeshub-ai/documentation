@@ -30,10 +30,11 @@ For LM Studio and other OpenAI-compatible servers, test `http://host.docker.inte
 
 | What it prints | What it means | What to do |
 |---|---|---|
-| `200` | The container reaches the model server. | Nothing. Use `http://host.docker.internal:11434` as the Endpoint URL. |
+| `200` | The container reaches the model server. | Nothing. Enter the address as the Endpoint URL: `http://host.docker.internal:11434` for Ollama, `http://host.docker.internal:1234/v1` for LM Studio. |
 | `curl: (28) Connection timed out`, after five seconds | Nothing replied. A firewall is dropping the traffic. | [Step 3](#step-3-let-dockers-networks-through-the-firewall) |
 | `curl: (7) Failed to connect`, straight away | The host was reached, but nothing is listening for the container on that port. | [Step 2](#step-2-make-the-model-server-accept-connections-from-containers) |
 | `curl: (6) Could not resolve host` | The name `host.docker.internal` is not set up in this container. | [The name does not resolve](#the-name-does-not-resolve) |
+| Another number, such as `401` or `403` | The container reaches the server. The server answered and refused the request, usually because it wants an API key. | Enter the key in PipesHub's model settings. Leave the firewall as it is. |
 
 <Note>
   While a firewall is dropping the traffic, every attempt times out, whatever the model server is doing. So after you open the firewall, run the test again. If it now fails straight away with `curl: (7)`, the model server is listening only on `127.0.0.1` and Step 2 applies as well.
@@ -87,33 +88,53 @@ If it already shows `0.0.0.0` and the test in Step 1 still fails straight away, 
 Run the `ss` command again to confirm the change.
 
 <Warning>
-  A server that listens on `0.0.0.0` can be reached from other machines on your network unless a firewall stops them, and Ollama asks for no password by default. Keep the host firewall on. The rule in Step 3 lets in Docker's networks only.
+  A server that listens on `0.0.0.0` can be reached from other machines on your network unless a firewall stops them, and Ollama asks for no password by default. Keep the host firewall on, and do the check at the start of Step 3 before you add a rule.
 </Warning>
 
 ## Step 3: Let Docker's networks through the firewall
 
-With `ufw`, the firewall on Ubuntu and Debian:
+A firewall rule matches traffic by the address it comes from. It cannot tell a container from another machine that has an address in the same range. So first see whether this machine is itself on a network in Docker's range, which some office networks and VPNs are:
 
 ```bash
-sudo ufw allow from 172.16.0.0/12 to any port 11434 proto tcp
+ip -4 -o addr show | awk '{print $2, $4}' | grep -v -E '^(lo|docker0|br-|veth)'
 ```
+
+This lists the machine's own network addresses, leaving Docker's out. Look for an address from `172.16.` to `172.31.`:
+
+- **None there.** Nothing but Docker uses that range on this machine. Use the rule for the whole range.
+- **One is there.** A rule for the whole range would also let that network reach the model server. Use the rules for PipesHub's own subnets instead.
+
+The commands are for `ufw`, the firewall on Ubuntu and Debian. With another firewall, write the same rule in its own syntax: allow TCP from the addresses below to the model server's port.
+
+<Tabs>
+  <Tab title="The whole range">
+    ```bash
+    sudo ufw allow from 172.16.0.0/12 to any port 11434 proto tcp
+    ```
+
+    Docker takes the subnets of its networks from `172.17.0.0` to `172.31.255.255` by default, so this rule keeps working when Docker picks a different subnet.
+  </Tab>
+  <Tab title="PipesHub's own subnets">
+    List the subnets of PipesHub's networks:
+
+    ```bash
+    docker network inspect $(docker network ls -q --filter name=pipeshub-ai) \
+      --format '{{.Name}}: {{range .IPAM.Config}}{{.Subnet}}{{end}}'
+    ```
+
+    Add one rule for each subnet it prints, for example:
+
+    ```bash
+    sudo ufw allow from 172.18.0.0/16 to any port 11434 proto tcp
+    ```
+
+    Docker can hand out different subnets whenever the networks are removed and created again, for example after `docker compose down` and `up`. The rules then stop matching, and the model becomes unreachable again although nothing in your settings changed. List the subnets again after that and replace the rules.
+  </Tab>
+</Tabs>
 
 Then run the test from Step 1 again. It should print `200`.
 
-With another firewall, write the same rule in its own syntax: allow TCP from Docker's address range to the model server's port.
-
-### Why the whole range and not one subnet
-
-Docker gives each Compose network its own subnet, taken by default from `172.17.0.0` to `172.31.255.255`. PipesHub uses several networks, and you can list their subnets:
-
-```bash
-docker network inspect $(docker network ls -q --filter name=pipeshub-ai) \
-  --format '{{.Name}}: {{range .IPAM.Config}}{{.Subnet}}{{end}}'
-```
-
-It is tempting to allow only the subnet you see there. Do not. Docker can hand out a different subnet whenever the networks are removed and created again, for example after `docker compose down` and `up`. A rule written for today's subnet then stops matching, and the model becomes unreachable again although nothing in your settings changed. `172.16.0.0/12` covers every subnet Docker picks from by default.
-
-If the command prints a subnet outside `172.16.0.0/12`, allow that subnet instead. This happens when Docker has run out of its usual range and falls back to `192.168.x.x`, or when `default-address-pools` is set in `/etc/docker/daemon.json`. Check it again after the networks are recreated.
+If it still times out with the rule for the whole range in place, list PipesHub's subnets as the second tab shows. A subnet outside `172.16.0.0/12` is not covered by that rule. This happens when Docker has run out of its usual range and falls back to `192.168.x.x`, or when `default-address-pools` is set in `/etc/docker/daemon.json`. Add a rule for that subnet as well.
 
 ## The name does not resolve
 

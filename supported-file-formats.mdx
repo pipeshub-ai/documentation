@@ -63,6 +63,18 @@ PipesHub treats a PDF as scanned when at least half of the pages it checks have 
 
 OCR makes one model call per page, so a scan longer than 500 pages is refused.
 
+### Pages without a text layer in a text PDF
+
+A PDF that is mostly text can still hold pages with no text layer, such as a schedule or chart whose text is drawn as outlines, or a page that is one picture of text. PipesHub reads a page like this only when it has under 100 characters of text and either paints more than 200 drawn paths (curves, rectangles and lines) or has pictures that cover at least three quarters of the page. It reads those pages with the same multimodal model, then indexes the result in place of that page's text. A page below those limits, such as one where a picture covers half the page, is not read and is not listed in the record's note. The other pages are not touched, and the file is not treated as a scan.
+
+- At most 25 pages of one file are read this way, the ones with the most drawn content first. Change the limit with `PDF_PAGE_OCR_MAX_PAGES`; `0` turns it off. When parsing runs in its own container, set it there too.
+- Each page read costs one model call. If a call fails, it is tried again, for up to three tries. If the model's answer is cut off at its output limit, the page is not simply sent again: with an OpenAI-compatible model it is sent once more with a larger output limit and then, if that is cut off too, as two halves, which is four calls; with other providers it is sent as two halves, which is three calls. These add to any earlier failed tries of the same page, so one page can cost up to six calls with an OpenAI-compatible model and up to five with others.
+- A page the model refuses, or can't read, is indexed as it was parsed, and the record's note lists its page number. If the model answers with no text at all, without an error, the page also stays as parsed, but it is not listed. If only part of a cut-off page can be read, that part replaces the page's parsed text, and the note still lists the page.
+- The 500-page limit applies to the whole file: a PDF longer than 500 pages is not indexed, whether it is scanned or has a text layer, even if only a few of its pages have no text. The 25-page cap above limits only how many pages are read with the model.
+- If no multimodal model is set up, the pages stay as parsed and the note lists them. If the model provider is down, the file waits and is retried instead of being indexed with empty pages.
+- This applies to files read by the PdfPlumber parser, in the app and in a separate parsing container. Files read by Docling are not affected.
+- After indexing, the record's OCR flag is true only when the whole file was read as a scan. A text PDF with a few pages read this way shows false.
+
 ## Password-protected files
 
 PipesHub can't read a file that needs a password to open. These files get the status **Password protected**:

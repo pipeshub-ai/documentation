@@ -25,13 +25,13 @@ In a Private mode, nothing leaves your servers: chat, search, indexing, embeddin
 | Chat model the installer sets up | Gemma 4 E4B, 4-bit (5.2 GB) | Gemma 4 26B-A4B, 4-bit (14.4 GB) | Gemma 4 26B-A4B, 4-bit (14.4 GB) |
 | Conversations answered at once | 2 | 4 | 8 |
 | Context per conversation | 8K tokens | 16K tokens | 32K tokens |
-| Longest prompt PipesHub sends | 4,000 tokens | 16,000 tokens | Up to the context |
+| Longest prompt PipesHub sends | 4,000 tokens | The context, less room for the answer | The context, less room for the answer |
 | Longest answer | About 500 tokens | About 1,000 tokens | About 2,000 tokens |
 | Time limit for one model call | 90 seconds | 120 seconds | None |
 | Answer speed | Tens of seconds | A few seconds | A few seconds |
 | Rough model server | 16 vCPU and 64 GB RAM, no GPU | One NVIDIA GPU with about 24 GB of memory | NVIDIA GPUs with 48 GB of memory or more in total |
 
-The context is what the model server keeps for each conversation. PipesHub caps the prompt it sends on its own, below that on CPU, so plan a long document against the prompt, not the context. When the model server turns out slower than these figures assume, PipesHub lowers the prompt cap further. It never raises it.
+The context is what the model server keeps for each conversation. PipesHub reads it from the model server and fits every prompt inside it, with room left for the answer and for thinking. On CPU it also caps the prompt at 4,000 tokens, about half the context, so that answers arrive within the time limit. Plan a long document against those 4,000 tokens, not against the 8K context.
 
 The GPU sizes are rough starting points, not measured figures: the model's weights plus the cache for each conversation it serves at once. More conversations or a longer context need more memory. The PipesHub host itself needs what any [install](/deployment/system-requirements) needs, plus room for the embedding model, the reranker and OCR (see [Private AI on CPU](/deployment/private-ai-cpu#hardware)). Conversations beyond the number served at once wait their turn, so more people than that can use PipesHub, but they see slower answers at busy times.
 

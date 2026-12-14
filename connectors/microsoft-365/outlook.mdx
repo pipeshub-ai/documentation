@@ -39,6 +39,7 @@ The Microsoft Outlook connector provides access to organizational email data thr
 | **Attachments** | Files attached to email messages (when indexing is enabled) |
 | **Mail folders** | Standard and custom folder structure (Inbox, Sent, Archive, etc.) |
 | **Group mail** | Microsoft 365 group conversations (when enabled for indexing) |
+| **Shared mailboxes** | Mail in shared mailboxes such as Helpdesk or Info, for the people with Full Access or access to a folder |
 
 ### Authentication
 
@@ -171,7 +172,19 @@ Follow the steps below: first register an app in Azure and grant permissions, th
   Admin consent is required for application permissions. For Microsoft Graph application permissions, only a **Privileged Role Administrator** or a **Global Administrator** can grant this consent.
 </Warning>
 
-#### Step 6: Open Connectors and start Outlook setup
+#### Step 6: Give the app access to shared mailboxes in Exchange Online
+
+Shared mailboxes (for example `helpdesk@` or `info@`) are synced when the app can read them in Exchange Online. Microsoft Graph does not report who has access to a mailbox or a folder, so the connector reads that from Exchange Online with the same app and client secret. The same access lets people who were given another person's mailbox, or some of its folders, find that mail in PipesHub.
+
+1. On **API permissions**, click **Add a permission** → **APIs my organization uses**, search for **Office 365 Exchange Online**, and choose **Application permissions**.
+2. Select `Exchange.ManageAsApp`, click **Add permissions**, then **Grant admin consent for [your organization]**.
+3. In the Microsoft Entra admin center, open **Roles & admins** → **Global Reader** → **Add assignments**, search for your app by name or Application (Client) ID, and assign it as **Active**. The connector only reads from Exchange; a read-only role is enough.
+
+<Info>
+  Role assignments can take up to an hour to apply. Until then, the sync reports the shared mailboxes as skipped and retries them on the next sync. If you scope the app's mailbox access with RBAC for Applications, include the shared mailboxes in the scope.
+</Info>
+
+#### Step 7: Open Connectors and start Outlook setup
 
 1. In the main app, open your **user profile** menu at the bottom of the left sidebar → **Workspace settings**.
 2. Under **Workspace**, select **Connectors**.
@@ -187,7 +200,7 @@ Follow the steps below: first register an app in Azure and grant permissions, th
   <img className="hidden dark:block" src="/images/connectors/outlook/enterprise/outlook-connector-connectors-page-dark.png" alt="Workspace Connectors page with Outlook" />
 </Frame>
 
-#### Step 7: Authenticate the Outlook instance
+#### Step 8: Authenticate the Outlook instance
 
 1. In **Set up Outlook**, open the **Authenticate** tab.
 2. Set **Instance name** (e.g. `Outlook connector`).
@@ -203,7 +216,7 @@ Follow the steps below: first register an app in Azure and grant permissions, th
   <img className="hidden dark:block" src="/images/connectors/outlook/enterprise/outlook-connector-config-dark.png" alt="Outlook Configuration: Authenticate tab" />
 </Frame>
 
-#### Step 8: Configure records (sync strategy and filters)
+#### Step 9: Configure records (sync strategy and filters)
 
 On **Configure records**, you control sync cadence and scope. **Indexing filters** always apply; **sync filters** are optional, so add only the constraints you need (each filter uses an operator and value where applicable).
 
@@ -223,7 +236,7 @@ When on, automatic indexing is disabled for synced records so you control indexi
 
 **Sync filters**
 
-Use **+ Add filter** to limit what is synced. Types include **Users**, **Standard Folders**, **Custom Folders**, **Groups**, and **Received Date**. Remove a constraint with **Clear**.
+Use **+ Add filter** to limit what is synced. Types include **Users**, **Standard Folders**, **Custom Folders**, **Groups**, **Shared Mailboxes**, and **Received Date**. Remove a constraint with **Clear**.
 
 <Note>
   **Deleted Items** is not synced by default. To sync it, select it in the **Standard Folders** filter.
@@ -246,6 +259,7 @@ Click **Save configuration** when finished, or **← Back** to return to **Authe
 
 - **Recent mail only**: **Received Date** with an operator such as **Is after** and your cutoff date.  
 - **Specific mailboxes**: **Users** with operator **In** and selected users (leave empty for all).  
+- **Specific shared mailboxes**: **Shared Mailboxes** with operator **In** and the mailboxes to sync (leave empty for all).  
 - **Fewer attachments in search**: Turn off **Index Attachments**, keep **Index Emails** on.
 
 <div className="text-center">
@@ -260,7 +274,7 @@ Click **Save configuration** when finished, or **← Back** to return to **Authe
   You can change filters later; effects apply on subsequent syncs per connector behavior.
 </Info>
 
-#### Step 9: Enable sync and monitor
+#### Step 10: Enable sync and monitor
 
 <Warning>
   The administrator who grants consent in Azure should align with the **PipesHub account** used to configure this connector; mismatched identities often cause permission issues in PipesHub.
@@ -290,6 +304,8 @@ The Outlook connector syncs the following data:
 
 - Mail is synced only for Microsoft 365 users who also have a PipesHub account with the **same email address**. Add or invite users in PipesHub to include their mailboxes.
 - Users without an Exchange Online mailbox (for example, no Exchange licence) are skipped. They are not reported as failures.
+- Shared mailboxes are synced when the app has the Exchange Online permission and role from [Step 6](#step-6-give-the-app-access-to-shared-mailboxes-in-exchange-online). Use the **Shared Mailboxes** sync filter to pick which ones are synced; it lists the tenant's shared mailboxes, and leaving it empty syncs all of them. The **Users** filter does not apply to shared mailboxes. The **Standard Folders**, **Custom Folders** and **Received Date** filters do.
+- To stop syncing some shared mailboxes, pick them in the **Shared Mailboxes** filter with the **Not In** operator (with **In**, an empty list syncs them all). To stop syncing all of them, remove `Exchange.ManageAsApp` from the app and revoke its admin consent (removing the permission alone leaves the consent granted: in **Enterprise applications**, open the app's **Permissions** and revoke it). This also stops reading Full Access and folder permissions on user mailboxes, so each user mailbox is then granted to its owner only. The next full sync that finishes without read errors then removes the mail it synced from them. If Exchange Online can't be read on a sync (for example, the role is missing), their mail is kept and not updated that time.
 
 ## Useful Links
 
@@ -318,6 +334,12 @@ The Outlook connector syncs the following data:
 - Ensure `User.Read.All`, `Mail.Read`, and `Group.Read.All` are added as **application** permissions.  
 - Confirm **admin consent** shows as granted; allow several minutes for propagation.
 
+**Shared mailboxes are not synced**
+
+- Check that `Exchange.ManageAsApp` (under **Office 365 Exchange Online**, not Microsoft Graph) has admin consent, and that the app has the **Global Reader** role as an active assignment.  
+- A new role assignment can take up to an hour to apply.  
+- Only people with Full Access, or with read access to one of its folders, see a shared mailbox's mail. Send As alone gives no access.
+
 **Tenant / account type**
 
 - The connector targets **Microsoft 365 (work or school)** tenants with a **Directory (Tenant) ID**.  
@@ -341,11 +363,25 @@ People are matched to PipesHub accounts by email (their `mail` or user principal
 
 | Synced content | Who can find it in PipesHub |
 |---|---|
-| **A user's mailbox** (folders, messages, attachments) | Only that user. An admin who sets up the connector doesn't get access to other people's mail. |
+| **A user's mailbox** (folders, messages, attachments) | That user. With [Step 6](#step-6-give-the-app-access-to-shared-mailboxes-in-exchange-online), also the people with **Full Access** to it, and for each folder the people its folder permissions let read it (see below). An admin who sets up the connector doesn't get access to other people's mail. |
 | **Microsoft 365 group conversations** | The group's members, as read from Microsoft Entra ID on each sync. |
+| **A shared mailbox** (folders, messages, attachments) | The people with **Full Access** to it in Exchange Online, granted directly or through a mail-enabled security group (members of nested groups included), and for each folder the people its folder permissions let read it. A Full Access **Deny** removes a person. |
 
 - A user whose account is disabled in Microsoft Entra ID (`accountEnabled` false) loses access to their mailbox and group conversations in PipesHub. Enabling the account again restores it.
 - If a group's members can't be read on a sync, the members from the previous sync are kept.
+- **Send As** and **Send on Behalf** do not let anyone read a mailbox, so they give no access in PipesHub.
+- **Folder permissions** (set with `Add-MailboxFolderPermission`, or by sharing a folder in Outlook) give access to that folder's mail only, as in Outlook:
+  - A person needs a role that can read items (**Reviewer** or higher, or the **ReadItems** right). **Contributor**, **FolderVisible** and **None** give no access.
+  - They must also be able to open the folder: **Folder visible** on it and on each folder above it, up to the top of the mailbox. The **Inbox** is the exception, because Outlook opens it directly.
+  - A subfolder is not included unless its own permissions allow it.
+  - A person's own entry wins over their group's, and a group's wins over **Default**. **Default** applies to everyone else in the organization. **Anonymous** gives no access.
+  - A Full Access **Deny** also removes folder access.
+  - If an entry names someone the connector can't identify, such as a name shared by two people, that folder is granted only to the people named in their own entries.
+- Only people who have a mailbox of their own get access to someone else's mail, since only they can open it in Outlook.
+- Access is read again on every sync, so a person removed from a mailbox or folder loses access after the next sync. If a shared mailbox's access can't be read on a sync, the mailbox keeps the access from the previous sync and is not synced that time. If a user mailbox's Full Access or its folder permissions can't be read, the mailbox and its folders keep the access from the previous sync. If the list of users or of the people who have a mailbox can't be read in full, every mailbox keeps the access from the previous sync.
+- Not synced: archive mailboxes and public folders.
+- A user mailbox converted to a shared mailbox is then granted to its Full Access holders instead of its former owner.
+- Reading folder permissions takes one Exchange Online call per folder of each mailbox on every sync, so syncs of large tenants take longer once Step 6 is done.
 
 ---
 
@@ -381,7 +417,7 @@ People are matched to PipesHub accounts by email (their `mail` or user principal
 There are three common causes:
 
 1. **Email mismatch**: The email used during connector authentication does not match your PipesHub account email. That causes permission issues and can hide synced data.  
-   - **Fix:** Reconfigure the connector and complete the flow using the **same email** as your PipesHub account (see the warning in Step 9).
+   - **Fix:** Reconfigure the connector and complete the flow using the **same email** as your PipesHub account (see the warning in Step 10).
 
 2. **Records show in "All records" but not in search**: Documents appear in All records but not in search results.  
    - **Fix:** Verify sync filters and indexing toggles on **Configure records**, and ensure indexing has finished for those items.

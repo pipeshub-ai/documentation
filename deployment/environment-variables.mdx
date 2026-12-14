@@ -19,6 +19,25 @@ The default given for each variable is the value Docker Compose uses when the va
 
    Use the value of `COMPOSE_PROJECT_NAME` in `.env` if you changed the project name.
 
+### Variables the Compose file does not pass
+
+`docker-compose.yml` hands a container only the variables it lists, so a variable that is not listed has no effect from `.env` alone. The rows below that say "`docker-compose.yml` does not pass it to the container" are such variables. Add one with an override file next to `docker-compose.yml`, for example `docker-compose.local.yml`:
+
+```yaml
+services:
+  pipeshub-ai:
+    environment:
+      - PARSE_DRAIN_REQUEUE_LIMIT=${PARSE_DRAIN_REQUEUE_LIMIT:-3}
+```
+
+Then make Compose read the file. Only the installer reads `PIPESHUB_COMPOSE_OVERRIDES`; `docker compose` does not. To run `docker compose` yourself, add this line to `.env` (the files are separated by `:`, with `docker-compose.yml` first), or pass the same files with `-f docker-compose.yml -f docker-compose.local.yml`:
+
+```bash
+COMPOSE_FILE=docker-compose.yml:docker-compose.local.yml
+```
+
+Then run the `docker compose -p pipeshub-ai up -d` command above.
+
 `./install.sh --reconfigure` runs the wizard again and rewrites `.env` from scratch. It keeps the existing secrets and saves the old file as `.env.bak.<timestamp>`, but check that any variable you added by hand, such as `TELEMETRY_COLLECTION_FLAG=false`, is still there afterwards. The installer starts the containers once it has written the file, so to add your settings first, run `./install.sh --reconfigure --print-env-only`, edit `.env`, then start PipesHub with the command it prints.
 
 <Warning>
@@ -99,7 +118,7 @@ Other profiles: `sandbox` (coding sandbox; leave it out for `eval`), `search-sea
 | `REDIS_STREAMS_MAXLEN` | Cap for streams with no consumer group, or for every stream with `maxlen`. Default: `500000`. |
 | `FAIR_SCHEDULING_LANE_COUNT` | Indexing lanes. Every service must use the same count. Default: `8`. |
 | `FAIR_SCHEDULING_LANE_ASSIGNMENT` | `assigned` gives each connector the least busy lane; `hash` picks a lane from the connector id. Default: `assigned`. |
-| `MAX_DELIVERY_ATTEMPTS` | Deliveries before a message is dead-lettered. `docker-compose.yml` does not pass it to the container, so set it with a Compose override (`PIPESHUB_COMPOSE_OVERRIDES`). Default: `3`. |
+| `MAX_DELIVERY_ATTEMPTS` | Deliveries before a message is dead-lettered. `docker-compose.yml` does not pass it to the container, so set it with a Compose override (see [Variables the Compose file does not pass](#variables-the-compose-file-does-not-pass)). Default: `3`. |
 
 ## Memory and databases
 
@@ -138,6 +157,8 @@ Leave these unset unless you are tuning a known bottleneck. Empty values let the
 | `EMBEDDING_SERVER_QUERY_RESERVED_SLOTS` | Embedding slots kept for search queries. Default: empty (1). |
 | `EMBEDDING_SERVER_MODEL_IDLE_SECONDS` | Seconds before an unused local embedding model is unloaded; `0` keeps it loaded. Default: empty (900). |
 | `PARSE_MAX_ORG_SHARE` | Share of a parse pool one organization may hold while another waits. Default: empty (0.5). |
+| `PARSE_DRAIN_REQUEUE_LIMIT` | Indexing service. How many times, for each revision of a record's content, a parse cut short because the parsing service was stopping is handed back to the queue without using up a delivery attempt. Past the limit, the cut counts as a failed attempt (see `MAX_DELIVERY_ATTEMPTS`). `docker-compose.yml` does not pass it to the container, so set it with a Compose override (see [Variables the Compose file does not pass](#variables-the-compose-file-does-not-pass)). Default: `3`. |
+| `PARSING_DRAIN_ANSWER_SECONDS` | Parsing service. How long after shutdown starts a parse that is still running is answered with a "service is stopping" response, so the client can send it again. Keep it below the container's stop grace period. The Helm chart sets it to the parsing pod's `terminationGracePeriodSeconds` minus 20 seconds, never under 5. With Docker Compose, parsing runs in the `pipeshub-ai` container, whose `stop_grace_period` is 60 seconds, or in the `parsing` container of `docker-compose.parsing.yml`, whose grace period is `PARSING_STOP_GRACE_PERIOD` (default 120 seconds). Keep this value at least 20 seconds under the grace period of the container that runs parsing: with the default of 60, raise the app container's `stop_grace_period` to at least 80 seconds, or lower this value to 40 or less. `docker-compose.yml` does not pass it to the container, so set it, and a longer `stop_grace_period`, with a Compose override (see [Variables the Compose file does not pass](#variables-the-compose-file-does-not-pass)). Default: `60`. |
 
 `env.template` also lists `GOVERNOR_*` and `INDEXING_SPLIT_LEASE_POOLS` resource-governor settings. Leave them empty.
 
@@ -175,7 +196,7 @@ Leave these unset unless you are tuning a known bottleneck. Empty values let the
 | `MCP_ALLOW_CUSTOM_STDIO` | `true` allows custom STDIO MCP servers, which run an admin-entered command inside the app container. Default: `false`. |
 | `SANDBOX_ALLOW_NETWORK` | `true` gives agent-generated code network access. Private and cloud-metadata addresses stay blocked. Default: `false`. |
 | `SANDBOX_EGRESS_ALLOW_CIDRS` | Private ranges sandboxed code may still reach, such as a package mirror. Default: empty. |
-| `WEB_FETCH_RENDER_JS` | `off` stops chat from rendering pages in the headless browser. Rendering is always off while `WEB_CONNECTOR_ALLOWED_HOSTS` is set. `docker-compose.yml` does not pass it to the container, so set it with a Compose override (`PIPESHUB_COMPOSE_OVERRIDES`). Default: empty. |
+| `WEB_FETCH_RENDER_JS` | `off` stops chat from rendering pages in the headless browser. Rendering is always off while `WEB_CONNECTOR_ALLOWED_HOSTS` is set. `docker-compose.yml` does not pass it to the container, so set it with a Compose override (see [Variables the Compose file does not pass](#variables-the-compose-file-does-not-pass)). Default: empty. |
 | `SEARXNG_SECRET` | Required with the `search-searxng` profile. Default: empty. |
 | `CRAWL4AI_API_TOKEN` | Required with the `fetch-crawl4ai` profile. Default: empty. |
 

@@ -1,0 +1,122 @@
+---
+title: "Scanned PDFs and OCR"
+description: "How PipesHub reads scanned PDF pages on your own hardware in a Private AI mode, and how to select and copy their text in the viewer"
+icon: "file-image"
+---
+
+In a [Private AI mode](/ai-models/ai-modes), PipesHub reads scanned PDFs with OCR that runs on your own hardware. Nothing is sent to a hosted OCR service or a hosted vision model. In **Cloud models** mode, scanned PDFs are read as before: see [Scanned PDFs](/supported-file-formats#scanned-pdfs).
+
+## How a scanned PDF is read
+
+1. PipesHub looks at every page of a PDF on its own. A page with readable text is used as it is.
+2. The pages that need OCR are read by a local engine.
+3. The text is written as a hidden text layer into a copy of the PDF. The pages look exactly as before.
+4. That copy is indexed like any PDF with text, so search and citations point at the right place on the page.
+
+## Engines
+
+| Mode | Engine |
+|---|---|
+| Private · CPU | Engines that run on the CPU inside PipesHub: OnnxTR for pages in Latin script, RapidOCR for pages in other scripts, and Tesseract when OnnxTR cannot run. |
+| Private · small GPU, Private · large GPU | A vision model on your network: an LLM marked **Runs on this network (local)** with **Multimodal** on. With no model that can read images, the CPU engines read the pages. |
+
+RapidOCR takes a page when the document's own text is in another script, or when OnnxTR reads the page with low confidence. It never removes or replaces a line OnnxTR read with confidence, so the Latin text on a mixed page is kept.
+
+If the only models that can read images are not local, the scan is not sent to them. The file gets the reason: "This workspace runs in a private AI mode, and the model set up to read scanned pages is not on this network, so no page was sent to it. Set up a vision model on this network, or remove the model that is not local."
+
+## Supported scripts
+
+The CPU engines read:
+
+- **Latin** script: English and other languages written in Latin letters (OnnxTR);
+- **CJK**: Chinese and Japanese (Han, Hiragana and Katakana), with RapidOCR.
+
+Other scripts are not read on a CPU: Devanagari (Hindi, Marathi and others), the other Indic scripts, Cyrillic, Greek, Arabic, Hangul and others. A page with text in such a script is marked as only partly read (`unsupported_script`), and a page read with low confidence is marked `low_confidence`. Nothing on the page is dropped: its Latin text is indexed, and the lines in the other script keep whatever the Latin engine made of them, which is not readable text. A document whose own text layer is in an unsupported script is not sent to OCR.
+
+<Warning>
+Known limit: the Latin engine can read some Indic scripts, such as Tamil, Bengali and Telugu, as confident runs of zeros. Such a page may not be marked as partly read, and its text is not searchable.
+</Warning>
+
+### Hindi
+
+| Document | What happens |
+|---|---|
+| A PDF with real Hindi text (Unicode), such as one exported from a word processor | Indexed from its text, like any PDF with text. Search and answers work in Hindi. |
+| A scanned page in Hindi | Not read on a CPU. The page is marked partly read, and its Hindi text cannot be found by search. |
+| A scanned page in Hindi and English, such as a bilingual form | The English lines are read and indexed. The Hindi lines are not readable, and the page is marked partly read. |
+| A PDF typed in a legacy Hindi font (Kruti Dev, DevLys and similar) | The text is not converted to Unicode, so search does not find it as Hindi. |
+
+In chat, the CPU and small GPU modes recognise whole-document requests in Hindi and Hinglish (a summary, a list of every item, the key points), as they do in English. See [Whole-document questions](/ai-models/ai-modes#whole-document-questions).
+
+To index scanned Hindi pages, use a GPU mode with a vision model on your network that reads Hindi, marked **Runs on this network (local)**, with **Multimodal** on.
+
+## Pages that are not read
+
+A scan is never failed because some of its pages could not be read. The file is indexed with the pages that were read, and the others are left out. A page is left out when:
+
+- its script is not supported, or the engine's confidence is too low (the page keeps the text that was read);
+- the document has more than `OCR_MAX_PAGES` pages (default 300): the pages past that are not read;
+- the images on a page hold more than `OCR_MAX_PAGE_MPIXELS` megapixels together (default 50);
+- reading the page or the document took longer than its time limit;
+- the OCR job reached its memory limit (`OCR_MEMORY_MB`): the pages after that point are not read.
+
+Answers can only cite the pages that were read. PipesHub does not list the unread pages in the app. An admin finds them in the indexing log: each scan logs an `ocr.text_layer` line with its status (`done`, `partial` when some pages were not read, or `skipped`), the number of pages read and left out, and the reasons, such as `unsupported_script`, `low_confidence`, `page_cap`, `image_too_large`, `memory_limit` or `timed_out`.
+
+## Select, copy and search in the viewer
+
+When you open a scan read in a Private mode, the viewer shows it with its text layer. You can select text, copy it and search the page as in any PDF with text. The pages look the same.
+
+- **Downloads** always give the original file, unchanged.
+- The layer is shown only while the file in its source is the one it was made from. After the file changes, the viewer shows the original until the new version is indexed.
+- A file over 32 MiB, or a request made while the server is busy with other such files, is shown without the layer.
+- Every access check runs before the layer is shown: a person sees it only for a file they can open.
+- The layer is stored beside the record and deleted with it.
+
+Scans indexed before this, or indexed in Cloud models mode, are shown as before. Reindex a file to get its layer.
+
+## Memory and CPU for OCR on a CPU
+
+OCR runs in the indexing service. Each engine job loads its model, reads, then frees it.
+
+**Minimum memory: the indexing service's own memory, plus about 1 GiB for each document being OCR'd at once.** An engine job with its model and page images holds about 1 GiB (PipesHub budgets 1.1 GiB for it). With the defaults, at most 2 documents are read at once per indexing process, each with 2 threads: about 4 vCPU and 2.5 GB of memory on top of the service. Raising `OCR_MAX_CONCURRENT` adds about 1 GiB and `OCR_JOBS` threads for each extra document.
+
+## Limits and settings
+
+| Variable | Default | What it does |
+|---|---|---|
+| `OCR_MAX_CONCURRENT` | `2` | Documents read at once per indexing process. |
+| `OCR_JOBS` | `2` | Threads per document. |
+| `OCR_MAX_PAGES` | `300` | Pages read per document. |
+| `OCR_MAX_PAGE_MPIXELS` | `50` | Megapixels of a page's images together; a page over it is not read. |
+| `OCR_PAGE_TIMEOUT_SECONDS` | `60` | Time limit per page. |
+| `OCR_DOCUMENT_TIMEOUT_SECONDS` | `0` (2 seconds per page per job, plus 30) | Time limit per document. |
+| `OCR_MEMORY_MB` | `3072` | Memory one OCR job may add. Pages past it are not read (`memory_limit`). `0` leaves it unlimited. |
+| `OCR_NON_LATIN_CONFIDENCE` | `0.85` | Below this confidence, a page goes to RapidOCR, and a page no engine reads above it is left unread. |
+
+`docker-compose.yml` does not pass these to the container. Set them with a Compose override file named in `PIPESHUB_COMPOSE_OVERRIDES`.
+
+With `USE_PARSING_SERVICE=true`, the separate parsing service does not read scans for a workspace in a Private mode. The file gets a reason that says so; index with the parsing service off to read its scanned pages.
+
+## Optional: OCRia-nano-1
+
+OCRia-nano-1 is an optional OCR engine for the CPU mode. It is off by default, and nothing of it ships with PipesHub.
+
+<Warning>
+Its weights are under the [OCRia-nano-1 Model License](https://huggingface.co/llamaindex/OCRia-nano-1), a modified Open RAIL-M licence, not an open-source licence. Among other terms, it restricts commercial use by organizations above its revenue or funding thresholds, and use as part of a competing document-parsing service. Enable it only if your organization meets its terms.
+</Warning>
+
+To enable it, run this in the PipesHub container. It installs the engine's runtime and downloads the weights:
+
+```bash
+cd /app/python && python -m app.modules.ocr.ocria enable --accept-license
+```
+
+On an air-gapped host, add `--from <folder>` to install the weights from a folder copied from a connected machine. Then set `OCR_OCRIA_ENABLED=true` (through a Compose override, as above) and recreate the containers. The engine is used only while that is set and the licence acceptance, the runtime and the weights are all present; otherwise the default engines read the pages.
+
+## Related
+
+- [Supported file formats](/supported-file-formats)
+- [AI modes](/ai-models/ai-modes)
+- [Private AI on CPU](/deployment/private-ai-cpu)
+- [Private AI troubleshooting](/deployment/private-ai-troubleshooting)
+- [Indexing status](/indexing-status)

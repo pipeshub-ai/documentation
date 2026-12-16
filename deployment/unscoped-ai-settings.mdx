@@ -45,25 +45,24 @@ If the legacy key is present, contact support before changing anything.
 ## What changes for requests
 
 - A request with a service token for organization A uses organization A's settings, including settings it inherits from a parent organization. If the organization has none, you get the normal "No AI model is set up" message, as on the other services.
-- A signed-in session token sent to a parsing or extraction route is answered with `503` and a `Retry-After: 5` header. These routes accept service tokens only. Before this change the answer was `403`.
+- A signed-in session token sent to a parsing or extraction route is answered with `403` ("requires a service token") before any settings are read. These routes accept service tokens only, and this refusal is not counted in the metrics below.
 - A key written without a leading `/` is refused on these services.
 
 ## Alerts
 
 Both services serve `/metrics`. Scrape the parsing port and the extraction port. Each refusal is counted in `pipeshub_worker_org_context_refusals_total{kind,key_kind}`:
 
-- `kind="missing"`: a read with no organization bound. `key_kind` is the first two parts of the key (`/services/aiModels`, `/services/storage`, `/services/inheritance`, `/services/platform/sessionEnded`, `/services/platform` for any other platform key, or `other`).
+- `kind="missing"`: a read with no organization bound. `key_kind` is the first two parts of the key (`/services/aiModels`, `/services/storage`, `/services/inheritance`, `/services/platform`, or `other`).
 - `kind="key_form"`: a key without a leading `/` (`key_kind="none"`).
 
 The counters are kept per server process. A pod that runs several server processes reports the one that answered the scrape, so run one server process per pod where you rely on them.
 
-The rule file and an optional Helm `PrometheusRule` define four alerts:
+The rule file and an optional Helm `PrometheusRule` define three alerts:
 
 | Alert | Severity | When |
 | --- | --- | --- |
 | `PipeshubUnscopedOrgKeyPresent` | warning | The legacy key exists, or the check could not be made, for 10 minutes. The storage default never raises it. |
-| `PipeshubWorkerOrgContextMissing` | warning | A settings read was refused for lack of an organization (or a malformed key) in the last 15 minutes, other than the session-token case below. Some parsing steps carry on without a model when this happens, so the alert is how you find out. |
-| `PipeshubWorkerSessionTokenRefused` | info | A session token was sent to a parsing or extraction route (`key_kind="/services/platform/sessionEnded"`). Usually a misrouted client. |
+| `PipeshubWorkerOrgContextMissing` | warning | A settings read was refused for lack of an organization, or for a malformed key, in the last 15 minutes. It is raised per `key_kind`. Some parsing steps carry on without a model when this happens, so the alert is how you find out. |
 | `PipeshubWorkerOrgMetricsAbsent` | warning | Either service's `/metrics` has not been scraped for 15 minutes (each service reports `pipeshub_worker_org_service_info{service=...}`). The other alerts cannot see that service's refusals. |
 
 To install the `PrometheusRule` with the Helm chart, set `workerOrgSettings.prometheusRule.enabled=true`. It needs the Prometheus Operator and a scrape of both services' `/metrics`.

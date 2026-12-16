@@ -1,0 +1,162 @@
+---
+title: "Local models on a Linux Docker host"
+description: "Let PipesHub in Docker reach Ollama, LM Studio or another model server running on the same Linux machine"
+icon: "network-wired"
+---
+
+PipesHub runs in containers. A model server such as Ollama or LM Studio usually runs directly on the host. On Linux, two things on the host commonly stop a container from reaching it:
+
+- the model server listens only on `127.0.0.1`, so it accepts connections from the host itself and nothing else
+- the host firewall drops traffic that arrives from Docker's networks
+
+When either is in the way, PipesHub reports that it could not reach the model, or that the model did not answer in time, even though the endpoint address is correct. This page shows how to tell which one it is and how to fix it.
+
+The examples use Ollama's port, `11434`. For LM Studio use `1234`, and for a LiteLLM proxy `4000`. Run the commands from the install directory (`./pipeshub` by default). If you changed `COMPOSE_PROJECT_NAME`, use that instead of `pipeshub-ai`.
+
+<Tip>
+  Do this before you add a local model, and before you run the [first-run script](/for-agents-bootstrap) with one. The script stops when it cannot reach the model.
+</Tip>
+
+## Step 1: Test from inside the container
+
+A `curl` that works on the host proves nothing, because the host is not where PipesHub runs. Test from inside the PipesHub container:
+
+```bash
+docker compose -p pipeshub-ai exec -T pipeshub-ai \
+  curl -sS -o /dev/null -m 5 -w '%{http_code}\n' http://host.docker.internal:11434/api/tags
+```
+
+For LM Studio and other OpenAI-compatible servers, test `http://host.docker.internal:1234/v1/models` instead.
+
+| What it prints | What it means | What to do |
+|---|---|---|
+| `200` | The container reaches the model server. | Nothing. Enter the address as the Endpoint URL: `http://host.docker.internal:11434` for Ollama, `http://host.docker.internal:1234/v1` for LM Studio. |
+| `curl: (28) Connection timed out`, after five seconds | Nothing replied. A firewall is dropping the traffic. | [Step 3](#step-3-let-dockers-networks-through-the-firewall) |
+| `curl: (7) Failed to connect`, straight away | The host was reached, but nothing is listening for the container on that port. | [Step 2](#step-2-make-the-model-server-accept-connections-from-containers) |
+| `curl: (6) Could not resolve host` | The name `host.docker.internal` is not set up in this container. | [The name does not resolve](#the-name-does-not-resolve) |
+| Another number, such as `401` or `403` | The container reaches the server. The server answered and refused the request, usually because it wants an API key. | Enter the key in PipesHub's model settings. Leave the firewall as it is. |
+
+<Note>
+  While a firewall is dropping the traffic, every attempt times out, whatever the model server is doing. So after you open the firewall, run the test again. If it now fails straight away with `curl: (7)`, the model server is listening only on `127.0.0.1` and Step 2 applies as well.
+</Note>
+
+## Step 2: Make the model server accept connections from containers
+
+See where it listens:
+
+```bash
+ss -ltn | grep 11434
+```
+
+- `127.0.0.1:11434` means only the host itself can connect. Containers are turned away.
+- `0.0.0.0:11434` or `*:11434` means it accepts connections on every network interface. This is what you want.
+
+If it already shows `0.0.0.0` and the test in Step 1 still fails straight away, the server is listening correctly and a firewall is refusing the connection rather than dropping it. Go to [Step 3](#step-3-let-dockers-networks-through-the-firewall).
+
+<Tabs>
+  <Tab title="Ollama as a service">
+    The Linux installer sets Ollama up as a systemd service. Give the service the `OLLAMA_HOST` setting:
+
+    ```bash
+    sudo systemctl edit ollama.service
+    ```
+
+    In the editor that opens, add:
+
+    ```ini
+    [Service]
+    Environment="OLLAMA_HOST=0.0.0.0"
+    ```
+
+    Save, then restart Ollama:
+
+    ```bash
+    sudo systemctl daemon-reload
+    sudo systemctl restart ollama
+    ```
+  </Tab>
+  <Tab title="Ollama started by hand">
+    ```bash
+    OLLAMA_HOST=0.0.0.0 ollama serve
+    ```
+  </Tab>
+  <Tab title="LM Studio">
+    Turn on **Serve on Local Network** in the server settings. See [LM Studio](/ai-models/llm/lm-studio).
+  </Tab>
+</Tabs>
+
+Run the `ss` command again to confirm the change.
+
+<Warning>
+  A server that listens on `0.0.0.0` can be reached from other machines on your network unless a firewall stops them, and Ollama asks for no password by default. Keep the host firewall on, and do the check at the start of Step 3 before you add a rule.
+</Warning>
+
+## Step 3: Let Docker's networks through the firewall
+
+A firewall rule matches traffic by the address it comes from. It cannot tell a container from another machine that has an address in the same range. So first see whether this machine is itself on a network in Docker's range, which some office networks and VPNs are:
+
+```bash
+ip -4 -o addr show | awk '{print $2, $4}' | grep -v -E '^(lo|docker0|br-|veth)'
+```
+
+This lists the machine's own network addresses, leaving Docker's out. Look for an address from `172.16.` to `172.31.`:
+
+- **None there.** Nothing but Docker uses that range on this machine. Use the rule for the whole range.
+- **One is there.** A rule for the whole range would also let that network reach the model server. Use the rules for PipesHub's own subnets instead.
+
+The commands are for `ufw`, the firewall on Ubuntu and Debian. With another firewall, write the same rule in its own syntax: allow TCP from the addresses below to the model server's port.
+
+<Tabs>
+  <Tab title="The whole range">
+    ```bash
+    sudo ufw allow from 172.16.0.0/12 to any port 11434 proto tcp
+    ```
+
+    Docker takes the subnets of its networks from `172.17.0.0` to `172.31.255.255` by default, so this rule keeps working when Docker picks a different subnet.
+  </Tab>
+  <Tab title="PipesHub's own subnets">
+    List the subnets of PipesHub's networks:
+
+    ```bash
+    docker network inspect $(docker network ls -q --filter name=pipeshub-ai) \
+      --format '{{.Name}}: {{range .IPAM.Config}}{{.Subnet}}{{end}}'
+    ```
+
+    Add one rule for each subnet it prints, for example:
+
+    ```bash
+    sudo ufw allow from 172.18.0.0/16 to any port 11434 proto tcp
+    ```
+
+    Docker can hand out different subnets whenever the networks are removed and created again, for example after `docker compose down` and `up`. The rules then stop matching, and the model becomes unreachable again although nothing in your settings changed. List the subnets again after that and replace the rules.
+  </Tab>
+</Tabs>
+
+Then run the test from Step 1 again. It should print `200`.
+
+If it still times out with the rule for the whole range in place, list PipesHub's subnets as the second tab shows. A subnet outside `172.16.0.0/12` is not covered by that rule. This happens when Docker has run out of its usual range and falls back to `192.168.x.x`, or when `default-address-pools` is set in `/etc/docker/daemon.json`. Add a rule for that subnet as well.
+
+## The name does not resolve
+
+Docker on Linux does not define `host.docker.internal` by itself. The Compose file the installer writes maps it to the host for the `pipeshub-ai` service. Check the mapping:
+
+```bash
+docker compose -p pipeshub-ai exec -T pipeshub-ai getent hosts host.docker.internal
+```
+
+It should print an address followed by the name, such as `172.17.0.1  host.docker.internal`. If it prints nothing, your Compose file lacks the mapping. Add it under the `pipeshub-ai` service and recreate the container with `docker compose -p pipeshub-ai up -d`:
+
+```yaml
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+```
+
+## A model server on another machine
+
+Enter that machine's address as the Endpoint URL, for example `http://192.168.1.50:11434`. The same two checks apply on that machine: the server must listen beyond `127.0.0.1`, and its firewall must let the PipesHub host in.
+
+## Related
+
+- [Ollama](/ai-models/llm/ollama) and [Ollama Embeddings](/ai-models/embedding/ollama)
+- [LM Studio](/ai-models/llm/lm-studio)
+- [Troubleshooting](/additional-resources/troubleshooting)

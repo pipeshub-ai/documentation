@@ -555,6 +555,14 @@ filter (one project per connector instance):
 - Confirm the OAuth application was created on that instance, not on gitlab.com
 - Check that the instance is reachable from the PipesHub deployment
 
+**Sync or indexing pauses for a while:**
+- GitLab limits how many requests an account can make in a time window (on gitlab.com, the
+  limit is per user). When GitLab answers that none are left, the sync waits for the window to
+  reset instead of failing, and indexing stops asking GitLab for files until then. Both carry on
+  by themselves. Opening a file in PipesHub is never held back by this
+- Every connector that uses the same GitLab account shares that account's limit. If it happens
+  often, give busy projects' connectors an account (or a personal access token's owner) of their own
+
 **An admin or auditor account returns no projects:**
 - EE auditor accounts hit a documented GitLab limitation where listing endpoints return nothing.
   The connector retries with a membership-scoped query, which narrows coverage. Use an instance
@@ -585,7 +593,7 @@ Every sync run executes the same ordered cycle:
 | 1 | **User sync** | Resolve GitLab users of the in-scope groups and projects and match them to PipesHub accounts by email |
 | 2 | **Project sync** | Discover projects, create the group → project → container hierarchy, and apply per-member permissions |
 | 3 | **Content sync** | For each project, sync work items, merge requests, and the code repository |
-| 4 | **Timestamp backfill** | A background pass fills in authoritative commit timestamps for code files after the main sync completes |
+| 4 | **Timestamp backfill** | A background pass fills in each code file's created and last-modified dates from the project's commit history after the main sync completes |
 
 ### Full Sync vs Incremental Sync
 
@@ -617,6 +625,12 @@ The connector automatically determines whether to perform a full or incremental 
    created above them
 3. **Permission assignment**: Member access levels are translated into per-container permissions
    (see *Permission handling* below)
+4. **Project features**: If the repository, issues, or merge requests feature is turned off in the
+   project's GitLab settings, what PipesHub synced from that part is removed in the same run (to
+   the trash, like any other deletion in GitLab) and the admin gets a notification. Turning the
+   feature back on syncs that part again from the start. A part that is on but can't be read (for
+   example, GitLab refuses the listing) keeps its records, and the sync reports the problem on
+   every run until it is fixed
 
 Containers are keyed on the project's **numeric GitLab ID**, not its path. Renaming or moving a
 project between groups therefore does not orphan its records or reset its sync checkpoint.
@@ -627,9 +641,26 @@ Code sync tracks the branch chosen in the **Branch** filter, or the project's **
 when none is chosen, and is checkpointed on the branch's current commit SHA. If the synced branch
 changes, the next sync walks the whole tree.
 
+PipesHub reads the code with git over HTTPS, with the connector's own credentials, so a project
+costs a handful of requests instead of one per file:
+
+- The file list comes from a fetch of the commit's folders and file names only, without file
+  contents
+- File contents for indexing come in one fetch per project that leaves out files over the
+  indexing size limit, so those are never downloaded
+- Created and last-modified dates come from the project's commit history. The created date is
+  the first commit at the file's current path: for a file that was renamed or moved, that is the
+  date of the rename
+- Opening a file in PipesHub always reads it from GitLab, so you see its current content
+
+If git can't be used for a project (for example, the instance refuses git over HTTPS, or the
+credentials can read the API but not the repository with git), the connector uses the GitLab API
+for that project instead. Nothing needs to be configured, and the records are the same either way.
+
 **Full sync** (first run, or when the delta cannot be trusted):
 
-1. Walks the entire repository tree, paginating through it
+1. Walks the entire repository tree. On a very large project, the walk saves its place and the
+   next run continues from there
 2. Creates a folder record for each directory and a code file record for each file, with the
    file's language detected from its path
 3. Prunes records for files that no longer exist in the tree

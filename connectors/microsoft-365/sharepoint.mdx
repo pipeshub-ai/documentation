@@ -108,7 +108,6 @@ Copy the "Application (client) ID" NOT the "Object ID". These are different valu
   - `Member.Read.Hidden`
   - `Files.Read.All`
   - `Sites.Read.All`
-  - `Sites.FullControl.All`
 
 **Configure SharePoint Permissions:**
 - Click **Add a permission** and select **SharePoint**
@@ -118,9 +117,10 @@ Copy the "Application (client) ID" NOT the "Object ID". These are different valu
 
 <Note>
   **Permission Requirements:**
-  * `Sites.FullControl.All` is strictly required by the SharePoint API to fetch granular site group permissions.
-  * `Sites.Read.All` is required explicitly by Graph Search API to search through sites (even if `Sites.FullControl.All` is already provided, Search API still requires this permission).
-  * `Files.Read.All` lets the connector read the files in document libraries.
+  * The SharePoint `Sites.FullControl.All` permission is required to read who has access to each site, list and page. SharePoint lets only Full Control list role assignments and site group members; no read-only permission can. PipesHub uses it for those reads only.
+  * `Sites.Read.All` is required explicitly by Graph Search API to search through sites.
+  * `Files.Read.All` lets the connector read the files in document libraries and their permissions.
+  * The Microsoft Graph `Sites.FullControl.All` permission is not needed. See [Read-only access](#read-only-access).
 </Note>
 
 ### Step 4: Grant Admin Consent
@@ -224,6 +224,14 @@ Verify that both `certificate.crt` and `privatekey.key` exist. Open each file, a
 </Accordion>
 
 <Accordion title="Configure Settings" icon="gear">
+## Read-only access
+
+PipesHub only reads from SharePoint. It never creates, changes, moves or deletes a site, list, page, file or folder, and it creates no change subscriptions. An automated test in the PipesHub repository fails if the connector calls anything in SharePoint or Microsoft Graph other than a read.
+
+Without the Microsoft Graph permission `Sites.FullControl.All`, Microsoft does not report when someone is added to or removed from an item that has its own permissions. PipesHub reads every item's permissions again every 24 hours instead, so such a change shows in PipesHub within that time. Set `SHAREPOINT_PERMISSION_RESCAN_HOURS` to change the interval (see [Environment variables](/deployment/environment-variables#connectors)). If you add the Graph permission, these changes show at the next sync and the full re-read stops. PipesHub tells the connector's admin once which of the two it is using.
+
+The SharePoint agent toolset can write to SharePoint. To keep a deployment from offering it, set `READ_ONLY_SOURCES=true`.
+
 ## Sync Settings
 Sync settings allow you to control how the connector syncs data from SharePoint.
 

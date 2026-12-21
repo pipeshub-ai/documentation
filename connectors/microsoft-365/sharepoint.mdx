@@ -226,9 +226,19 @@ Verify that both `certificate.crt` and `privatekey.key` exist. Open each file, a
 <Accordion title="Configure Settings" icon="gear">
 ## Read-only access
 
-PipesHub only reads from SharePoint. It never creates, changes, moves or deletes a site, list, page, file or folder, and it creates no change subscriptions. An automated test in the PipesHub repository fails if the connector calls anything in SharePoint or Microsoft Graph other than a read.
+PipesHub only reads from SharePoint. It never creates, changes, moves or deletes a site, list, page, file or folder, and it creates no change subscriptions. The connector's Microsoft Graph and SharePoint clients refuse every request that is not a read before it is sent (the only requests they let through besides reads are the Microsoft Search query and batches of reads); a refused request is logged and fails the sync. An automated test in the PipesHub repository also fails if the connector's code calls anything in SharePoint or Microsoft Graph other than a read.
 
-Without the Microsoft Graph permission `Sites.FullControl.All`, Microsoft does not report when someone is added to or removed from an item that has its own permissions. PipesHub reads every item's permissions again every hour instead, so such a change shows in PipesHub within that time. Set `SHAREPOINT_PERMISSION_RESCAN_HOURS` to change the interval (see [Environment variables](/deployment/environment-variables#connectors)). If you add the Graph permission, these changes show at the next sync and the full re-read stops. PipesHub tells the connector's admin once which of the two it is using.
+Without the Microsoft Graph application permission `Sites.FullControl.All`, Microsoft does not report when someone is added to or removed from an item that has its own permissions. PipesHub then reads every item's permissions again once an hour has passed since the start of the last sync that read them all, so such a change shows in PipesHub within an hour plus the time until the next sync starts and the time that sync takes. Set `SHAREPOINT_PERMISSION_RESCAN_HOURS` to change the interval (see [Environment variables](/deployment/environment-variables#connectors)). If you add the Graph permission, the next sync reads every item's permissions once more, then changes show at each sync and the hourly re-read stops. PipesHub checks the permission in the app's own token: full control granted on chosen sites (`Sites.Selected`), the root site included, does not count, so with it the hourly re-read always runs. PipesHub tells the connector's admin once which of the two it is using.
+
+### When SharePoint cannot be read
+
+PipesHub never keeps access it can no longer confirm for long:
+
+- A site chosen in the **Sites** filter that answers "access denied" (403) or "not found" (404) is removed from PipesHub at once, with its files and pages. It is synced again in full if it can be read later.
+- A site taken out of the **Sites** filter is removed from PipesHub, whether or not it can still be read.
+- When a site, library, file or page cannot be read because SharePoint throttles, fails (5xx) or does not answer, PipesHub keeps what it last read there only for two re-scan intervals (two hours by default) from the start of the last sync that read every item's permissions. After that, such an item loses its access in PipesHub until it is read again, and such a site or library is removed until it can be read again.
+
+The sync reports every part it could not read to the connector's admin.
 
 The SharePoint agent toolset can write to SharePoint. To keep a deployment from offering it, set `READ_ONLY_SOURCES=true`.
 
@@ -259,7 +269,7 @@ SharePoint's `Sites.Selected` permission gives the app nothing until an admin gr
 
 3. In PipesHub, set the connector's **Sites** filter to **In** with exactly those sites, before you enable the connector. PipesHub then reads only the chosen sites, each by its ID, and never lists all sites. The connection test checks the first chosen site.
 
-Full control here is still used for reads only: PipesHub reads each site's role assignments and site group members, and an automated test fails if the connector calls anything in SharePoint other than a read. A site that answers "access denied" is reported as not read, and PipesHub keeps the access it last read there. A site you take out of the filter is removed from PipesHub, even after its grant is withdrawn.
+Full control here is still used for reads only: PipesHub reads each site's role assignments and site group members, and its SharePoint client refuses every request that is not a read. When you withdraw a site's grant, the site answers "access denied" and PipesHub removes it at once (see [When SharePoint cannot be read](#when-sharepoint-cannot-be-read)). A site you take out of the filter is removed from PipesHub, even after its grant is withdrawn.
 
 ## Sync Settings
 Sync settings allow you to control how the connector syncs data from SharePoint.

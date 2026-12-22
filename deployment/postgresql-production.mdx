@@ -150,13 +150,28 @@ After the first copy, `VACUUM` makes the space of the rewritten rows reusable. A
   <Step title="Check free disk">
     An upgrade that copies the typed graph needs about 4.5 GB per million records, plus the WAL (at least `max_wal_size`, more while archiving falls behind), plus your usual margin. Check the volume's free space first.
   </Step>
+  <Step title="Update the checkout">
+    `pipeshub-migrate` is built from this checkout's `backend/db`, not pulled, so the checkout must be the release you upgrade to. An older checkout runs the new app against the old schema. `.env` is not tracked, so it is kept.
+
+    ```bash
+    git fetch --tags
+    git checkout v1.3.0   # the release you upgrade to; on `latest`, check out main and git pull
+    ```
+  </Step>
   <Step title="Upgrade">
     ```bash
     cd deployment/docker-compose
-    ./install.sh --upgrade
+    ./install.sh --upgrade --version 1.3.0   # the same release as the checkout
     ```
 
-    `pipeshub-migrate` runs before the app starts. It upgrades the schema in one transaction: if it fails, it changes nothing, and the app does not start. Read its output with `docker logs pipeshub-ai-pipeshub-migrate-1`. Exit code `4` means the database failed a safety check; the reported problems say what.
+    `--version` sets `IMAGE_TAG` in `.env`, so the app image matches the checkout; a slim install uses the release's `-slim` tag (`1.3.0-slim`). Leave it out only when `.env` already names that release.
+
+    `pipeshub-migrate` runs before the app starts, and the app does not start unless it succeeds. It upgrades an existing schema in one transaction, after it builds the new indexes and columns online. Read its output with `docker logs pipeshub-ai-pipeshub-migrate-1`; when it fails, the output says what happened:
+    - most failures roll the transaction back and remove the indexes and columns built for it, so the schema is as before;
+    - `the upgrade committed although it raised`: the upgrade is applied; run `./install.sh --upgrade` again;
+    - `could not tell whether the upgrade committed`: the outcome is unknown and the indexes and columns built for it stay; run `./install.sh --upgrade` again, which finds them in place. Do not assume the schema is unchanged.
+
+    Exit code `4` means the database failed a safety check; the reported problems say what. `3` means another migration run held the lock; `2` is a configuration problem.
   </Step>
   <Step title="Watch">
     Follow the [typed graph's progress](#watch-the-progress) if the release copies it, and the database's [metrics](#monitoring): disk, WAL, long-running transactions and pooler waits.

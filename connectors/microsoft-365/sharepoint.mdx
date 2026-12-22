@@ -232,11 +232,13 @@ Without the Microsoft Graph application permission `Sites.FullControl.All`, Micr
 
 ### When SharePoint cannot be read
 
-PipesHub never keeps access it can no longer confirm for long:
+Each sync checks what it could read against the last sync that read every item's permissions:
 
 - A site chosen in the **Sites** filter that answers "access denied" (403) or "not found" (404) is removed from PipesHub at once, with its files and pages. It is synced again in full if it can be read later.
-- A site taken out of the **Sites** filter is removed from PipesHub, whether or not it can still be read.
-- When a site, library, file or page cannot be read because SharePoint throttles, fails (5xx) or does not answer, PipesHub keeps what it last read there only for two re-scan intervals (two hours by default) from the start of the last sync that read every item's permissions. After that, such an item loses its access in PipesHub until it is read again, such a site or library is removed until it can be read again, and a SharePoint or Microsoft Entra group whose members cannot be read grants nothing until they are read again.
+- A site taken out of the **Sites** filter is removed from PipesHub, whether or not it can still be read. While an **In** filter names a site SharePoint does not have, the filter is held so a mistyped or deleted entry does not remove every other site: the sites PipesHub synced under the filter as it last applied keep syncing, so their access follows SharePoint, and no other site is added. The hold lasts at most two re-scan intervals (two hours by default) from the last sync that applied the filter. After that the filter applies as written and every site outside it is removed.
+- When a site, library, file or page cannot be read because SharePoint throttles, fails (5xx) or does not answer, PipesHub keeps what it last read there only for two re-scan intervals from the start of the last sync that read every item's permissions. Past that, a sync that comes to such an item writes it with no access until it is read again, removes such a site or library until it can be read again, and gives a SharePoint site group whose members cannot be read no members until they are read again. A time stamped by a clock that runs ahead counts as past the bound.
+
+These checks run inside each sync, on the parts that sync reaches. A sync that stops before it reaches a part (for example when the app can no longer sign in, or the user list cannot be read) changes nothing there, and Microsoft Entra group memberships are kept as last read while Microsoft cannot list group changes.
 
 The sync reports every part it could not read to the connector's admin.
 
@@ -269,7 +271,7 @@ SharePoint's `Sites.Selected` permission gives the app nothing until an admin gr
 
 3. In PipesHub, set the connector's **Sites** filter to **In** with exactly those sites, before you enable the connector. PipesHub then reads only the chosen sites, each by its ID, and never lists all sites. The connection test checks the first chosen site.
 
-Full control here is still used for reads only: PipesHub reads each site's role assignments and site group members, and its SharePoint client refuses every request that is not a read. When you withdraw a site's grant, the site answers "access denied" and PipesHub removes it at once (see [When SharePoint cannot be read](#when-sharepoint-cannot-be-read)). A site you take out of the filter is removed from PipesHub, even after its grant is withdrawn.
+Full control here is still used for reads only: PipesHub reads each site's role assignments and site group members, and its SharePoint client refuses every request that is not a read. When you withdraw a site's grant, the site answers "access denied" and PipesHub removes it at once (see [When SharePoint cannot be read](#when-sharepoint-cannot-be-read)). A site you take out of the filter is removed from PipesHub, even after its grant is withdrawn (while the filter is held, after at most two re-scan intervals).
 
 ## Sync Settings
 Sync settings allow you to control how the connector syncs data from SharePoint.

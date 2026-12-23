@@ -127,7 +127,8 @@ Replace `REPLACE-WITH-A-LONG-RANDOM-SECRET` with a long random secret of your ow
 - It must start with `http://` or `https://`, or have no scheme at all (then **Use SSL/TLS** decides). A trailing `/` is fine.
 - It can't contain a user name or password (`http://user:pass@host`), a `?` or a `#`. Put the keys in their own fields.
 - PipesHub never connects to its own server, so `localhost` and `127.0.0.1` are refused, as are link-local and cloud metadata addresses. Use the host name or network address at which the PipesHub server can reach MinIO.
-- If your PipesHub deployment sets `PIPESHUB_BLOCK_PRIVATE_ADDRESSES=true`, private network addresses (such as `10.x.x.x` or `192.168.x.x`) are refused too. Leave that setting empty unless several organizations that don't trust each other share your deployment.
+- A personal connector reaches public addresses only, whatever the deployment settings. For a MinIO server on a private network (such as `10.x.x.x` or `192.168.x.x`), ask an admin to set up a team connector.
+- A team connector reaches private network addresses too, unless your PipesHub deployment sets `PIPESHUB_BLOCK_PRIVATE_ADDRESSES=true`. Leave that setting empty unless several organizations that don't trust each other share your deployment.
 
 The **Console URL** follows the same rules for scheme, user name and password, `?` and `#`.
 
@@ -163,7 +164,7 @@ Add filters with **Add filter**. Filters are the easiest way to make a large fir
 
 <AccordionGroup>
   <Accordion title="Sync won't start: the address is refused">
-    The message says why. Check the [Endpoint URL rules](#endpoint-url-rules): the address may point to `localhost`, contain a user name and password, or use a scheme other than `http://` or `https://`. If it names a private address and says `PIPESHUB_BLOCK_PRIVATE_ADDRESSES` is on, ask whoever runs your PipesHub deployment.
+    The message says why. Check the [Endpoint URL rules](#endpoint-url-rules): the address may point to `localhost`, contain a user name and password, or use a scheme other than `http://` or `https://`. If your MinIO server is on a private network and the message says it must be a public address, you have a personal connector, which can't reach it: ask an admin to set up a team connector. If the message says `PIPESHUB_BLOCK_PRIVATE_ADDRESSES` is on, a team connector can't reach it either: ask whoever runs your PipesHub deployment.
   </Accordion>
   <Accordion title="“The server does not answer HTTPS at this address”">
     PipesHub tried `https://` but MinIO is serving plain HTTP. Type the Endpoint URL with `http://`, turn off **Use SSL/TLS**, or turn on TLS in MinIO.

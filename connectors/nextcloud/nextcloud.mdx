@@ -1,6 +1,6 @@
 ---
 title: "Nextcloud"
-description: "Sync files from your personal Nextcloud account"
+description: "Sync files from a Nextcloud account"
 icon: "/logo/nextcloud.svg"
 ---
 
@@ -10,7 +10,7 @@ icon: "/logo/nextcloud.svg"
       <img src="/logo/nextcloud.svg" alt="Nextcloud Logo" className="w-8 h-8 object-contain flex-shrink-0" />
       <div className="text-xl font-semibold text-gray-900 dark:text-white">Nextcloud</div>
     </div>
-    <p className="text-base text-gray-700 dark:text-gray-300 mt-0 mb-5">Sync files and folders from your personal Nextcloud account</p>
+    <p className="text-base text-gray-700 dark:text-gray-300 mt-0 mb-5">Sync files and folders from a Nextcloud account</p>
     <div className="flex flex-wrap items-center gap-2">
       <span className="px-3 py-1.5 bg-green-100 dark:bg-green-900 text-green-800 dark:text-green-200 rounded-full text-sm font-medium">
         ✅ Ready
@@ -23,18 +23,22 @@ icon: "/logo/nextcloud.svg"
 </div>
 
 
-The Nextcloud connector brings the files and folders in your Nextcloud account into PipesHub, so you can search them and ask questions about them. Files other people shared with you in Nextcloud come along too.
+The Nextcloud connector brings the files and folders in a Nextcloud account into PipesHub, so you can search them and ask questions about them. Files other people shared with that account in Nextcloud come along too.
 
-<Info>
-  Nextcloud is a **personal** connector. Only you, the PipesHub user who sets it up, can search what it syncs. Nobody else in your organization sees your Nextcloud files. Each person who wants their Nextcloud files in PipesHub sets up their own connector.
-</Info>
+<Warning>
+  PipesHub does not copy Nextcloud's shares. Who can search the synced files depends only on how you set up the connector:
+
+  - **Personal connector**: only you can search the files. Anyone can add one for their own Nextcloud account. It can reach only a Nextcloud with a public address.
+  - **Team connector**: everyone in your organization can search every file it syncs, including files other people shared with the account. An admin sets it up. It can also reach a Nextcloud on a private network.
+</Warning>
 
 ## Before you start
 
 You need:
 
-- A Nextcloud account you can sign in to.
-- Your Nextcloud address (for example `https://cloud.example.com`). It must start with `https://`, and the PipesHub server must be able to reach it.
+- A Nextcloud account you can sign in to. For a team connector, use an account made for PipesHub, and share with it only the folders everyone in your organization may read.
+- PipesHub admin rights for a team connector. Anyone can add a personal connector.
+- Your Nextcloud address (for example `https://cloud.example.com`). It must start with `https://`, and the PipesHub server must be able to reach it. If your Nextcloud is on a private network, you need a team connector.
 - About five minutes to create an **app password** in Nextcloud. An app password is a separate password just for PipesHub, which you can revoke at any time without changing your normal Nextcloud password.
 - Ideally, the Nextcloud **Activity** app turned on (it is on by default). PipesHub uses it to pick up your changes quickly. Without it, syncing still works but is slower.
 
@@ -73,13 +77,16 @@ You need:
 ## Step 2: Connect Nextcloud in PipesHub
 
 <Steps>
-  <Step title="Find Nextcloud in your connectors">
-    In PipesHub, go to **Personal → Your connectors**, search for **Nextcloud**, and click **Set up** on the Nextcloud card.
+  <Step title="Find Nextcloud">
+    In PipesHub, go to **Workspace** → **Connectors**, search for **Nextcloud** and click **Set up** on the Nextcloud card. For a personal connector, use **Your connectors** at the top right instead, as shown here.
 
     <Frame>
       <img className="block dark:hidden" src="/images/connectors/nextcloud/pipeshub-find-connector.png" alt="Your connectors page with Nextcloud found by search and its Set up button" />
       <img className="hidden dark:block" src="/images/connectors/nextcloud/pipeshub-find-connector-dark.png" alt="Your connectors page with Nextcloud found by search and its Set up button" />
     </Frame>
+  </Step>
+  <Step title="Confirm a team connector">
+    PipesHub warns that everyone in your organization will see the synced data. Click **Continue with team connector**, or **Set up personal connector** to keep the files to yourself.
   </Step>
   <Step title="Fill in the Authenticate tab">
     - **Instance name**: a label for this connection, such as `My Nextcloud`.
@@ -137,10 +144,12 @@ Add a sync filter with **Add filter**. If you add none, PipesHub syncs your whol
 
 ## What gets synced and how it stays up to date
 
-**What is synced:** every file and folder in your Nextcloud, including files and folders others shared with you, within the filters you set. Search results link back to the file in Nextcloud.
+**What is synced:** every file and folder in the Nextcloud account, including files and folders others shared with it, within the filters you set. Search results link back to the file in Nextcloud.
+
+**Who can see it:** a team connector makes the files searchable by everyone in your organization. A personal connector keeps them to you. Nextcloud's shares only decide which files the account itself can open.
 
 **What is not synced:**
-- Files someone shared with you with **Allow download** turned off. The owner chose that their content shouldn't leave Nextcloud, so PipesHub skips it. If the owner turns download off later, the file is removed from PipesHub.
+- Files someone shared with the account with **Allow download** turned off. The owner chose that their content shouldn't leave Nextcloud, so PipesHub skips it. If the owner turns download off later, the file is removed from PipesHub.
 - Files left out by your sync filters.
 
 **How quickly changes show up:** each scheduled sync picks up what changed in Nextcloud since the last one: new, edited, renamed, moved, deleted and restored files, and files shared with you or unshared. With the default interval, a change shows up in PipesHub within about an hour. A file that is renamed or moved keeps its place in PipesHub; it isn't indexed again. A file deleted in Nextcloud is removed from PipesHub, and deleting a folder removes everything in it.
@@ -186,7 +195,8 @@ Notifications from this connector start with the connector's instance name, for 
   - starts with `https://` (an `http://` address is accepted only when your administrator has set `PIPESHUB_NEXTCLOUD_ALLOW_INSECURE_HTTP=true` on the PipesHub server);
   - is the address Nextcloud ends up on in your browser (PipesHub doesn't follow a redirect to another address, including from `http://` to `https://`);
   - includes the sub-folder Nextcloud is installed under, if any, but nothing like `/remote.php/dav`;
-  - contains no `?` or `#`.
+  - contains no `?` or `#`;
+  - is a public address, if this is a personal connector. A personal connector can't reach a Nextcloud on a private network (such as `10.x.x.x` or `192.168.x.x`): ask an admin to set up a team connector for it.
 
   If it is right, ask your PipesHub administrator whether the PipesHub server can reach your Nextcloud.
 
@@ -237,7 +247,7 @@ Notifications from this connector start with the connector's instance name, for 
 </Accordion>
 
 <Accordion title="Search doesn't find my Nextcloud files">
-  - **Someone else set up the connector.** Only the person who created a Nextcloud connector can search what it syncs. Set up your own.
+  - **It's someone else's personal connector.** Only the person who created a personal connector can search what it syncs. Set up your own, or ask an admin for a team connector.
   - **The first sync is still running.** Check **Last synced** on the connector's card and wait for it to finish.
   - **Enable Manual Indexing is on.** Synced files aren't searchable until you choose them.
   - **A sync filter leaves the file out**, or the file is shared with download turned off.
@@ -247,7 +257,7 @@ Notifications from this connector start with the connector's instance name, for 
 
 <Accordion title="Details for administrators">
   - **Plain HTTP.** The Base URL must use `https://`. If a Nextcloud server is only reachable over `http://` on a network you trust, you can allow it by setting `PIPESHUB_NEXTCLOUD_ALLOW_INSECURE_HTTP=true` on the PipesHub server. The app password is then sent unencrypted.
-  - **Blocked addresses.** PipesHub never connects to its own server (`localhost`), link-local addresses or cloud metadata addresses. If `PIPESHUB_BLOCK_PRIVATE_ADDRESSES` is set, private network addresses are refused too. The Base URL can't contain `?`, `#`, or a user name and password, and redirects that leave the Base URL's server (including from `http://` to `https://`) are refused.
+  - **Blocked addresses.** PipesHub never connects to its own server (`localhost`), link-local addresses or cloud metadata addresses. A personal connector reaches public addresses only, whatever the deployment settings. A team connector also reaches private network addresses, unless `PIPESHUB_BLOCK_PRIVATE_ADDRESSES` is set. The Base URL can't contain `?`, `#`, or a user name and password, and redirects that leave the Base URL's server (including from `http://` to `https://`) are refused.
   - **Rejected passwords.** After Nextcloud rejects an app password, PipesHub stops sending it until the user turns the connector off and on. Nextcloud's brute-force protection counts rejected sign-ins per address, so repeated attempts would slow down every Nextcloud connector on the same PipesHub server.
   - **Memory.** A full check holds the drive's whole file list in memory. It builds that list before it applies sync filters or **Batch Size**, so neither setting reduces it. For very large drives, give the server that runs PipesHub's connectors enough memory.
 </Accordion>

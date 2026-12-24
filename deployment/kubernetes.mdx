@@ -194,21 +194,21 @@ kubectl get pods -n <namespace> -l app.kubernetes.io/component=main
 **If more than one pod is listed, each one holds different files. Copy from every pod, each into its own folder.** Older cloud and EKS installs run several. Run this once per pod:
 
 ```bash
-kubectl cp -n <namespace> -c pipeshub-ai <app-pod>:/home/user/.local/PipesHub ./pipeshub-local-storage-<app-pod>
+kubectl cp -n <namespace> -c pipeshub-ai <app-pod>:/home/user/.local ./pipeshub-local-storage-<app-pod>
 ```
 
 For each pod, check that both sides have the same number of files:
 
 ```bash
-kubectl exec -n <namespace> -c pipeshub-ai <app-pod> -- find /home/user/.local/PipesHub -type f | wc -l
+kubectl exec -n <namespace> -c pipeshub-ai <app-pod> -- find /home/user/.local -type f | wc -l
 find ./pipeshub-local-storage-<app-pod> -type f | wc -l
 ```
 
-If the counts differ, copy that pod again. An error that the folder does not exist means that the pod holds no uploaded files.
+If the counts differ, copy that pod again. If the folder is missing or a command fails, do not assume that the pod has no uploads: find out where its files are before you replace it.
 
 Copy from all the pods without delay. Then list them again, compare with your first list, and copy from any you have not copied yet. If a pod from the first list went away before you copied it, its files are lost. Keep every folder as it is. If two folders hold the same path with different content (`diff -rq <folder-a> <folder-b>` shows it), keep both and never copy one over the other.
 
-`PipesHub` is the default mount name in the storage settings. A new pod does not get the files back: they are missing in the app until you restore them, and we have not tested a restore step on a cluster.
+Uploads are in the folder named after the mount name in your storage settings (`PipesHub` by default). The commands copy the whole `.local` folder, so they work with any name. A new pod does not get the files back: they are missing in the app until you restore them, and we have not tested a restore step on a cluster.
 
 ## Before you uninstall
 

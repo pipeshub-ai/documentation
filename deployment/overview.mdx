@@ -59,7 +59,7 @@ gcloud compute ssh your-instance --zone=your-zone -- -L 3000:localhost:3000   # 
 
 Leave that session open, go to `http://localhost:3000`, and complete the [onboarding](/onboarding). If the installer chose another port (`APP_PORT` in `.env`), use it in place of the second `3000`.
 
-If you cannot use a tunnel, allow port 3000 only from your own IP address until the account exists.
+If you cannot use a tunnel, set up [HTTPS](#serving-it-over-https) first, and allow port 443 only from your own IP address until the account exists. Do not sign up over plain HTTP.
 
 PipesHub publishes port 3000 on every network interface. Block it in your cloud or network firewall. A host firewall such as `ufw` does not block ports that Docker publishes.
 
@@ -177,6 +177,8 @@ Then apply it:
 | Azure Application Gateway, with a rewrite rule that sets `X-Forwarded-For` to `{var_add_x_forwarded_for_proxy}` (this removes the port it adds) | `1` |
 
 Add 1 for each further proxy in the chain. For a CDN in front of Caddy, also list the CDN's address ranges in Caddy's [`trusted_proxies`](https://caddyserver.com/docs/caddyfile/options#trusted-proxies), or Caddy drops the visitor's address. Never set `TRUST_PROXY` to `true`.
+
+The count is only safe when every request passes through all of those proxies. Otherwise a visitor can skip one and fake their address, which defeats the sign-in limits. With a CDN, allow only the CDN's address ranges to reach Caddy or Nginx on the server before you raise the number.
 
 `./install.sh --reconfigure` rewrites `.env` without `TRUST_PROXY`, and clears `FRONTEND_PUBLIC_URL` unless you enter it again. Check both afterwards.
 

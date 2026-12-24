@@ -94,35 +94,19 @@ Open the import login for the length of the move with `ALTER ROLE pipeshub_impor
 
 ### Give the API a MongoDB user of its own (recommended)
 
-After the switch, MongoDB must take no more writes from the API: anything written there would never reach PostgreSQL. Every API process checks the store fence before it writes, and the fence refuses once MongoDB is retired. To have MongoDB itself refuse those writes too, the API needs a MongoDB user of its own. The tool then takes that user's write role away at the switch and gives it back if you roll back.
+After the switch, MongoDB must take no more writes from the API: anything written there would never reach PostgreSQL. An API process started with `DOC_STORE_FENCE=on` checks the store fence before it writes, and the fence refuses once MongoDB is retired. To have MongoDB itself refuse those writes, from any process, the API needs a MongoDB user of its own. The tool then takes that user's write role away at the switch and gives it back if you roll back.
 
-By default the API signs in with MongoDB's administrator login (`MONGO_USERNAME`), which the tool also uses and cannot take away. Do this once, before the move:
+A new install made with `install.sh` already has one: `.env` holds `MONGO_APP_USERNAME` (default `pipeshub_app`) and `MONGO_APP_PASSWORD`, and the `mongodb-users` service creates that user with read and write access to the API's database only. An older install signs the API in with MongoDB's administrator login (`MONGO_USERNAME`), which the tool also uses and cannot take away. Give it a user of its own once, before the move:
 
-1. Add a password for the new user to `.env`:
+```bash
+./install.sh --upgrade --store-users
+```
 
-   ```bash
-   echo "MONGO_APP_PASSWORD=$(openssl rand -hex 16)" >> .env
-   ```
+This writes the new passwords to `.env`, and the user is created at the next start. `scripts/docstore-migrate.sh` hands the tool the administrator login for each of its runs. Without Docker Compose, set the API's `MONGO_URI` to a user with `readWrite` on the API's database only, and the tool's `MIGRATE_MONGO_URI` to an administrator login.
 
-2. Create the user, with read and write access to the API's database only (`es`, or your `MONGO_DB_NAME`). The password reaches the container through the environment, not the command line:
-
-   ```bash
-   MONGO_APP_PASSWORD="$(sed -n 's/^MONGO_APP_PASSWORD=//p' .env)" docker compose exec -T -e MONGO_APP_PASSWORD mongodb mongosh --quiet mongodb://localhost:27017/admin --eval '
-     db.auth(process.env.MONGO_INITDB_ROOT_USERNAME, process.env.MONGO_INITDB_ROOT_PASSWORD);
-     db.createUser({ user: "pipeshub_app", pwd: process.env.MONGO_APP_PASSWORD, roles: [{ role: "readWrite", db: "es" }] })'
-   ```
-
-3. Add `docker-compose.mongo-app-user.yml` to `PIPESHUB_COMPOSE_OVERRIDES` in `.env`, after any files already there, and restart the API with it:
-
-   ```bash
-   PIPESHUB_COMPOSE_OVERRIDES=docker-compose.mongo-app-user.yml
-   ```
-
-   ```bash
-   docker compose -f docker-compose.yml -f docker-compose.mongo-app-user.yml up -d pipeshub-ai
-   ```
-
-The override signs the API in as `pipeshub_app` and gives the migration tool the administrator login as `MIGRATE_MONGO_URI`. Keep it in `PIPESHUB_COMPOSE_OVERRIDES` in every override list below, and add `-f docker-compose.mongo-app-user.yml` to each `docker compose -f …` command below. Without Docker Compose, set the API's `MONGO_URI` to the new user and the tool's `MIGRATE_MONGO_URI` to an administrator login.
+<Note>
+If `PIPESHUB_COMPOSE_OVERRIDES` lists `docker-compose.mongo-app-user.yml` from an earlier release, remove it: Compose refuses to start while it is listed.
+</Note>
 
 ## 3. Check before you copy
 
@@ -271,10 +255,10 @@ The API logs `document store: postgres` when it starts. Sign in and check your d
 
 ### MongoDB after the switch
 
-The switch retires MongoDB: every API process that still uses it has its writes refused by the store fence. The switch also takes the built-in write roles on the API's database (`readWrite`, `dbOwner`) from every MongoDB user except the tool's own login, and grants `read` instead. The report lists what it did under `mongoAppWrites`:
+The switch retires MongoDB: an API process that still uses it with `DOC_STORE_FENCE=on` has its writes refused by the store fence. The switch also takes the built-in write roles on the API's database (`readWrite`, `dbOwner`) from every MongoDB user except the tool's own login, and grants `read` instead. The report lists what it did under `mongoAppWrites`:
 
 - `revoked`: the users and roles taken away, for example `pipeshub_app@admin: readWrite on es`. MongoDB answers their writes with error 13 (`Unauthorized`).
-- `stillWrite`: users MongoDB still lets write, such as an administrator login. When the API signs in with the tool's login (no [user of its own](#give-the-api-a-mongodb-user-of-its-own-recommended)), it is listed here and only the fence refuses its writes. The report's message says so.
+- `stillWrite`: users MongoDB still lets write, such as an administrator login. When the API signs in with the tool's login (no [user of its own](#give-the-api-a-mongodb-user-of-its-own-recommended)), it is listed here and only the fence refuses its writes, in a process with `DOC_STORE_FENCE=on`. The report's message says so.
 - `error`: the roles could not be changed, for example when the tool's login may not manage users. The switch itself is done; revoke the role by hand with `db.revokeRolesFromUser` as the message says.
 
 A rollback gives the roles back before it makes MongoDB the store again.
@@ -299,11 +283,10 @@ scripts/migrate-to-postgres.sh --close-login
 
 The script opens the import login, stops the API (not with `--online`), rolls back, gives the API's MongoDB user back the write roles the switch took, and closes the login. If a role cannot be given back, the report's message gives the `grantRolesToUser` command to run before you start the API. A rollback that cannot verify its copy refuses and leaves PostgreSQL the store. When an online rollback does not complete, the login stays open, because the reverse follower still writes as it. Close it later with `scripts/migrate-to-postgres.sh --close-login`.
 
-Then start the API on MongoDB, without the document-store override, and remove `docker-compose.postgres-docstore.yml` from `PIPESHUB_COMPOSE_OVERRIDES` in `.env`. Keep every other override file you use, such as `docker-compose.mongo-app-user.yml`, so the API does not come back on MongoDB's administrator login:
+Then remove `docker-compose.postgres-docstore.yml` from `PIPESHUB_COMPOSE_OVERRIDES` in `.env` and start the API on MongoDB, without that override. Keep every other override file you use. The script prints the command, for example:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.mongo-app-user.yml up -d pipeshub-ai   # with the API's own MongoDB user
-docker compose -f docker-compose.yml up -d pipeshub-ai                                        # without it
+docker compose -f docker-compose.yml up -d pipeshub-ai
 ```
 
 To move again later, empty the earlier copy first with `scripts/migrate-to-postgres.sh --reset`. Otherwise preflight refuses with `target_not_empty`.
@@ -314,7 +297,7 @@ PipesHub can also keep its configuration, message queue, graph and search vector
 
 | Setting | PostgreSQL value | Existing data |
 |---|---|---|
-| `KV_STORE_TYPE` | `postgres` | Copy the configuration first with `python -m app.scripts.kv_redis_to_postgres` (in the PipesHub image, from `/app/python`, with `PG_CORE_URL` set and the services stopped). Try `--dry-run` first |
+| `KV_STORE_TYPE` | `postgres` | Copy the configuration first with `python -m app.scripts.kv_redis_to_postgres` (in the PipesHub image, from `/app/python`, as the Node API's login: `PG_CORE_URL` set to it and `PG_RUNTIME_SERVICE=node`, with the services stopped). Try `--dry-run` first |
 | `MESSAGE_BROKER` | `postgres` | Messages still queued in Redis or Kafka are not moved. Switch when the queues are empty |
 | `DATA_STORE` | `postgres` | Not copied. A switch starts with an empty graph |
 | `VECTOR_DB_TYPE` | `pgvector` | Not copied. Records need indexing again |
@@ -331,7 +314,7 @@ PipesHub can also keep its configuration, message queue, graph and search vector
   - JSON key order is not kept;
   - published outbox events (messages already delivered) are history and are not copied;
   - empty collections the tool does not map are skipped.
-- When the API signs in with MongoDB's administrator login, MongoDB itself cannot refuse its writes after the switch; only the store fence does. Give the API [a user of its own](#give-the-api-a-mongodb-user-of-its-own-recommended) to have both.
+- When the API signs in with MongoDB's administrator login, MongoDB itself cannot refuse its writes after the switch; only the store fence does, in a process with `DOC_STORE_FENCE=on`. Give the API [a user of its own](#give-the-api-a-mongodb-user-of-its-own-recommended) to have both.
 - The Kubernetes chart does not set `DOC_STORE` yet. On Kubernetes, set the variables on the API's deployment yourself.
 
 ## Related

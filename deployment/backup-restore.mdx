@@ -145,6 +145,13 @@ for v in mongodb_data redis_data qdrant_storage pipeshub_data pipeshub_root_loca
     ubuntu:24.04 tar --numeric-owner -czf "/backup/$v.tar.gz" -C /volume .
 done
 cp .env "$DEST.partial/env.backup"
+# The compose files that .env adds, numbered in the order it lists them
+N=0
+IFS=: read -r -a OVERRIDES <<<"$(sed -n 's/^PIPESHUB_COMPOSE_OVERRIDES=//p' .env | tail -n 1)"
+for f in ${OVERRIDES[@]+"${OVERRIDES[@]}"}; do
+  [ -n "$f" ] || continue
+  N=$((N + 1)); cp "$f" "$DEST.partial/override-$N-$(basename "$f")"
+done
 mv "$DEST.partial" "$DEST"                         # only a complete backup gets this name
 EOF
 chmod 700 ~/backup-pipeshub.sh
@@ -217,6 +224,8 @@ Do these first, **for every restore, including on the same machine**:
 
    If you installed from a clone, or the backup has `postgres_data.tar.gz` (PostgreSQL is built from files in the repository), skip the commands above. Check out the release in your existing clone (or a new one), and change the `cd` line in the script below to its `deployment/docker-compose` directory.
 
+5. **Put back your own Compose files.** If `env.backup` has a `PIPESHUB_COMPOSE_OVERRIDES` line, each file it names must exist at that path (relative paths start in the install directory). The backup holds copies as `override-1-<name>`, `override-2-<name>` and so on, in the order of that line. Files that those files refer to, such as certificates, are not in the backup. Backups made with an earlier version of the script, and the older archives below, have no copies.
+
 Then restore. Save this script. It checks that the backup is complete and readable before it changes anything, and keeps your current `.env` as `.env.before-restore-<time>`:
 
 ```bash
@@ -243,7 +252,18 @@ if [ -f .env ]; then
   HERE=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .env | tail -n 1)
   [ "${HERE:-pipeshub-ai}" = "$PROJECT" ] ||
     { echo "This directory holds ${HERE:-pipeshub-ai}, the backup is of $PROJECT: nothing was changed" >&2; exit 1; }
+else
+  # No .env here, so data under this project name may belong to an install in another directory
+  EXISTING=$(docker volume ls -q)
+  if grep "^${PROJECT}_" <<<"$EXISTING" >&2; then
+    echo "The volumes above already exist, and this directory has no .env. Run this from the directory of that install (PIPESHUB_DIR). If you want to replace that data, copy the backup's .env here first: nothing was changed" >&2; exit 1
+  fi
 fi
+# The compose files that the backup's .env adds must be here, or PipesHub cannot start afterwards
+IFS=: read -r -a OVERRIDES <<<"$(env_of PIPESHUB_COMPOSE_OVERRIDES)"
+for f in ${OVERRIDES[@]+"${OVERRIDES[@]}"}; do
+  [ -z "$f" ] || [ -f "$f" ] || { echo "Missing compose file $f. Put it back first: nothing was changed" >&2; exit 1; }
+done
 
 # Every volume that the backup's .env says is in use
 VOLUMES=(mongodb_data redis_data qdrant_storage pipeshub_data pipeshub_root_local)
@@ -351,7 +371,18 @@ if [ -f .env ]; then
   HERE=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .env | tail -n 1)
   [ "${HERE:-pipeshub-ai}" = "$PROJECT" ] ||
     { echo "This directory holds ${HERE:-pipeshub-ai}, the backup is of $PROJECT: nothing was changed" >&2; exit 1; }
+else
+  # No .env here, so data under this project name may belong to an install in another directory
+  EXISTING=$(docker volume ls -q)
+  if grep "^${PROJECT}_" <<<"$EXISTING" >&2; then
+    echo "The volumes above already exist, and this directory has no .env. Run this from the directory of that install (PIPESHUB_DIR). If you want to replace that data, copy the backup's .env here first: nothing was changed" >&2; exit 1
+  fi
 fi
+# The compose files that the backup's .env adds must be here, or PipesHub cannot start afterwards
+IFS=: read -r -a OVERRIDES <<<"$(env_of PIPESHUB_COMPOSE_OVERRIDES)"
+for f in ${OVERRIDES[@]+"${OVERRIDES[@]}"}; do
+  [ -z "$f" ] || [ -f "$f" ] || { echo "Missing compose file $f. Put it back first: nothing was changed" >&2; exit 1; }
+done
 case "$(env_of DATA_STORE):$(env_of KV_STORE_TYPE)" in
   :|:redis|neo4j:|neo4j:redis) ;;
   *) echo "This archive holds Neo4j and Redis data only: nothing was changed" >&2; exit 1 ;;

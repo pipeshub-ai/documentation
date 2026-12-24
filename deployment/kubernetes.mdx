@@ -202,7 +202,26 @@ The repository has a one-command script and a step-by-step guide: [Deploy PipesH
   --image pipeshubai/pipeshub-ai:1.3.0-slim
 ```
 
-Pass `--image` on every later run as well: a run without it goes back to 0.10.0. On an existing install, running the script again, or any guide step that upgrades or restarts the app or drains a node, replaces the app pods: [copy Local storage files](/deployment/kubernetes#copy-local-storage-files) first. Where the guide shows `image.tag=0.10.0-slim`, use `1.3.0-slim`, and upgrade by running the script again from the new release tag instead of the guide's `--reuse-values` command. Create the admin account as soon as the URL answers, and choose S3 on the Storage step.
+**On a new install, do not run it like this the first time.** The load balancer is open to the internet, and the first person to sign up becomes the administrator. Let in only your own address until your account exists:
+
+```bash
+cat > only-me.yaml <<EOF
+ingress:
+  annotations:
+    alb.ingress.kubernetes.io/inbound-cidrs: "$(curl -fsS https://checkip.amazonaws.com)/32"
+EOF
+PIPESHUB_EXTRA_VALUES="$PWD/only-me.yaml" ./deployment/helm/aws/deploy.sh \
+  --domain pipeshub.example.com --region us-east-1 \
+  --image pipeshubai/pipeshub-ai:1.3.0-slim
+```
+
+1. Check that the site does **not** open from another network, such as a phone on mobile data. If it does, delete the ingress with `kubectl delete ingress --all -n <namespace>`, and find out why before you go on. Everyone behind the same public address as you, for example in your office, can still open it.
+2. Create the admin account, and choose S3 on the Storage step. If an account already exists that you did not create, someone else is the administrator: do not use that install.
+3. Run the first command, without `PIPESHUB_EXTRA_VALUES`, to open the site to everyone. If you pass other files in that variable, keep those.
+
+We have not run these steps on a cluster.
+
+Pass `--image` on every later run as well: a run without it goes back to 0.10.0. On an existing install, running the script again, or any guide step that upgrades or restarts the app or drains a node, replaces the app pods: [copy Local storage files](/deployment/kubernetes#copy-local-storage-files) first. Where the guide shows `image.tag=0.10.0-slim`, use `1.3.0-slim`, and upgrade by running the script again from the new release tag instead of the guide's `--reuse-values` command.
 
 ## Copy Local storage files
 
@@ -405,7 +424,7 @@ Save all of these, from the same point in time:
 
 List the claims with `kubectl get pvc -n pipeshub`. For a consistent set of volume snapshots, stop writes first: note the replica counts, scale the app to zero and wait for its pods to go, then scale the database StatefulSets to zero, and the database Deployments: `pipeshub-ai-mongodb` with the local preset, `pipeshub-ai-arango` and `pipeshub-ai-etcd` if you enabled them.
 
-**If you use Local storage, [copy the files out](/deployment/kubernetes#copy-local-storage-files) before you scale down. Stopping the pod deletes them.**
+**If you use Local storage, [copy the files out](/deployment/kubernetes#copy-local-storage-files) before you scale down. Stopping the pod deletes them.** The copies protect the files, but scaling up again does not put them back in the app, and we have no tested way to do that. To keep them available, do not scale the app down: take the snapshots while it runs, and treat them as crash-consistent.
 
 ```bash
 kubectl get deployment,statefulset -n pipeshub

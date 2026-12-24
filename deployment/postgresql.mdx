@@ -114,6 +114,14 @@ The Python and Node drivers do not agree, so the same URL can warn on one side a
 
 `sslrootcert=system` without an `sslmode` still warns. libpq reads it as `verify-full`, but asyncpg does not, so add `sslmode=verify-full` as well.
 
+Some URLs cannot be classified with certainty: a `service=` entry or `PGSERVICE`, `hostaddr` or `PGHOSTADDR`, a percent-encoded separator in the host list, a `host` given twice, or a URL the driver's parser rejects. They get a warning of their own:
+
+```text
+PG_LISTEN_URL: cannot tell whether this connection uses TLS; set sslmode=require (or sslmode=disable for an in-network server) to say so
+```
+
+An explicit `sslmode` always decides, in the URL or in `PGSSLMODE`. `require`, `verify-ca` and `verify-full` count as TLS, and `disable` is an opt-out. So adding one silences this warning.
+
 ### Fixing a warning
 
 <Tabs>

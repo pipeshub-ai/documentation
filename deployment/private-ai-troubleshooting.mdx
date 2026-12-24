@@ -46,6 +46,24 @@ Each model call in a Private mode has a time limit: 90 seconds in **Private · C
     - To serve more conversations at once, raise `LOCAL_LLM_SLOTS` together with `LOCAL_LLM_CTX` (the context is split across the slots) and `LOCAL_LLM_MEMORY_LIMIT`, then run `docker compose up -d`. On a CPU, each extra slot makes every answer slower. A GPU mode serves 4 or 8 at once.
   </Accordion>
 
+  <Accordion title="Answers became very slow after the server had run for days">
+    Short questions that used to take seconds now time out, or the first answers after a quiet spell crawl. The model server may have part of its weights in swap: it reads all of them for every word, so each answer then reads them back from disk.
+
+    The server is set to get no swap, but on a host where Docker manages containers through systemd, a later system update can lift that limit. Check from the install directory:
+
+    ```bash
+    docker compose exec local-llm cat /sys/fs/cgroup/memory.swap.max /sys/fs/cgroup/memory.swap.current
+    ```
+
+    The first line should be `0`. If it is not, and the second line is above `0`, restart the server to apply the limit again:
+
+    ```bash
+    docker compose restart local-llm
+    ```
+
+    It is back once it shows as healthy, which can take a few minutes while it loads its weights. On a [model server on its own machine](/deployment/private-ai-model-server), use the service name `llama-cpu` or `llama-gpu` instead of `local-llm`.
+  </Accordion>
+
   <Accordion title="PipesHub couldn't connect to the AI model">
     The full message is "PipesHub couldn't connect to the AI model. Try again in a minute; if it keeps happening, ask your admin to check that the model's server is running."
 

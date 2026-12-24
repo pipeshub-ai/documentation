@@ -66,7 +66,10 @@ never an administrator or the migration login
 ### Fixing it
 
 1. Run `python -m db.bootstrap_roles` with `PG_ADMIN_URL` set to an administrator login, if you have not already done so. Set a password for each login it will create first: `PG_MIGRATE_PASSWORD`, `PG_JOBS_PASSWORD`, `PG_BACKUP_PASSWORD`, and `PG_<SERVICE>_PASSWORD` for each service (`PG_NODE_PASSWORD`, `PG_CONNECTORS_PASSWORD`, `PG_INDEXING_PASSWORD`, `PG_QUERY_PASSWORD`, `PG_KV_PASSWORD`). If one is missing, it creates nothing and exits with status 2. It never changes a login that already exists, its password included. If these logins authenticate by peer, trust or certificate instead, set `PG_BOOTSTRAP_ALLOW_NO_PASSWORD=1`.
-2. Point the variable named in the error at `pipeshub_<service>_login`, or at `pipeshub_jobs` for the jobs variables. The URL carries that login's own password: the one you set as `PG_<SERVICE>_PASSWORD`, or `PG_JOBS_PASSWORD`.
+2. Point the variable named in the error at `pipeshub_<service>_login`, or at `pipeshub_jobs` for the jobs variables. The URL carries that login's current credential:
+   - a login this run created: the password you set as `PG_<SERVICE>_PASSWORD` or `PG_JOBS_PASSWORD`;
+   - a login that already existed: its existing password, because the run never changes it and a new value in `PG_<SERVICE>_PASSWORD` or `PG_JOBS_PASSWORD` does not match;
+   - a login created with `PG_BOOTSTRAP_ALLOW_NO_PASSWORD=1`: no password, and whatever your peer, trust or certificate authentication needs instead.
 3. If the error names a role you granted to that login yourself, revoke it: `REVOKE <role> FROM pipeshub_<service>_login;`.
 
 ### Seeing what a login reaches
@@ -93,7 +96,7 @@ When a PostgreSQL URL may connect to a server that is not on the same machine wi
 - `PG_MIGRATE_URL` in `db.migrate`, `db.doctor` and `db.maintain`, `PG_JOBS_URL` in `db.maintain`, and `PG_ADMIN_URL` in `db.bootstrap_roles`;
 - the Node API's pools and its `LISTEN` connection, and `PG_MIGRATE_URL` in the document-store move.
 
-`localhost`, `127.0.0.1`, `::1` and Unix-socket URLs never warn.
+`localhost`, `127.0.0.1`, `::1` and Unix-socket URLs never warn about plaintext.
 
 <Note>
 A later release will refuse the URLs that warn today. Fix them now, with one of the options below.
@@ -114,7 +117,11 @@ The Python and Node drivers do not agree, so the same URL can warn on one side a
 
 node-pg checks the server's certificate and host name for `prefer`, `require`, `verify-ca` and `verify-full` alike, so on Node `require` already needs a CA it trusts.
 
-Do not use `sslrootcert=system`. libpq (the db tools) reads it as the system's CA store and `verify-full`, but asyncpg and node-pg read it as a file named `system`, and the services fail to start. Name a CA file instead, as below.
+Do not use `sslrootcert=system` (or, for the Python services, `PGSSLROOTCERT=system`). libpq (the db tools) reads it as the system's CA store and `verify-full`, but asyncpg and node-pg read it as a file named `system`, and the services cannot verify the server. The services warn about it on any host and whatever `sslmode` says, and `PG_ALLOW_PLAINTEXT=1` does not silence that warning. Name a CA file instead, as below:
+
+```text
+PG_CORE_URL: sslrootcert=system is read only by libpq; asyncpg and node-pg read it as a file named system and cannot verify the server. Set sslrootcert to a CA file path (for a public CA, the image's bundle /etc/ssl/certs/ca-certificates.crt)
+```
 
 Some URLs cannot be classified with certainty, and they get a warning of their own:
 
@@ -133,13 +140,15 @@ Drivers read some URL forms differently, so these always warn, whatever `sslmode
 
 To clear one of these, fix the URL itself: remove the control characters and the whitespace at either end (often a newline or space copied into an env file or a secret), drop the `service=` entry or unset `PGSERVICE`, and give the URL a plain host and a single `sslmode`.
 
-For the rest (`hostaddr` or `PGHOSTADDR`, or a URL the driver's parser rejects), an explicit `sslmode` in the URL or in `PGSSLMODE` decides. `require`, `verify-ca` and `verify-full` count as TLS, and `disable` is an opt-out. So adding one silences this warning. `PG_ALLOW_PLAINTEXT=1` silences it too, but it only changes the warning: the URL reaches the driver as it is, so a URL the driver rejects still fails to connect. Correct such a URL first, for example a query key with no `=`.
+For the rest (`hostaddr` or `PGHOSTADDR`, or a URL the driver's parser rejects), an explicit `sslmode` in the URL or in `PGSSLMODE` decides. `require`, `verify-ca` and `verify-full` count as TLS, and `disable` is an opt-out. So setting one silences this warning. `PG_ALLOW_PLAINTEXT=1` silences it too, but it only changes the warning: the URL reaches the driver as it is, so a URL the driver rejects still fails to connect. Correct such a URL first, for example a query key with no `=`.
 
 ### Fixing a warning
 
+Each fix below sets a key in the URL's query. If the URL has no query yet, start it with `?`. If it already has one (for example `?application_name=query`), join with `&`. A second `?` would become part of the value before it. Replace any `sslmode` or `sslrootcert` that is already there rather than adding another: a key given twice always warns.
+
 <Tabs>
   <Tab title="Use TLS">
-    Add `?sslmode=verify-full&sslrootcert=<CA file>` to the URL. `sslrootcert` names a PEM file that the process can read inside its container. Give it even when the server's certificate comes from a public CA:
+    Set `sslmode=verify-full` and `sslrootcert=<CA file>`, once each. `sslrootcert` names a PEM file that the process can read inside its container. Give it even when the server's certificate comes from a public CA:
 
     - a private CA: its certificate, mounted into the container;
     - a public CA: the image's CA bundle, `/etc/ssl/certs/ca-certificates.crt` in the PipesHub images, or the bundle your provider publishes.
@@ -157,10 +166,10 @@ For the rest (`hostaddr` or `PGHOSTADDR`, or a URL the driver's parser rejects),
     | `sslrootcert=system` | libpq: the system's CA store. asyncpg: a file named `system`, so it fails to start | A file named `system`, so it fails to start |
   </Tab>
   <Tab title="Plaintext on a private network">
-    Add `?sslmode=disable` to a URL that only travels over a private network you control. It is your explicit choice, so it is logged once at info instead of warned. The bundled Docker Compose PostgreSQL overlays already set it on their in-network URLs.
+    Set `sslmode=disable`, once, on a URL that only travels over a private network you control. It is your explicit choice, so it is logged once at info instead of warned. The bundled Docker Compose PostgreSQL overlays already set it on their in-network URLs.
   </Tab>
   <Tab title="Allow plaintext for a process">
-    Set `PG_ALLOW_PLAINTEXT=1` (or `true`, `yes`) to accept plaintext for every PostgreSQL connection of a process: its TLS warnings become one info line. It changes no URL, so each connection still uses its own `sslmode`, and a URL the driver rejects still fails. Prefer `sslmode=disable` on the URLs that need it, so a new URL is still checked.
+    Set `PG_ALLOW_PLAINTEXT=1` (or `true`, `yes`) to accept plaintext for every PostgreSQL connection of a process: its plaintext warnings become one info line, and only the `sslrootcert=system` warning stays. It changes no URL, so each connection still uses its own `sslmode`, and a URL the driver rejects still fails. Prefer `sslmode=disable` on the URLs that need it, so a new URL is still checked.
   </Tab>
 </Tabs>
 

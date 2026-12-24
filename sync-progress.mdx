@@ -29,6 +29,8 @@ Every connector has a **Status** line that says what it is doing now: reading fr
 | **… · 12 couldn't be indexed** | Added to the line when some records failed. Open the **Overview** tab to see why and retry. |
 | **Last sync failed: …** | The last sync ended with an error. On the **Overview** tab, a box under the line says what to do. See [Why a sync failed](#why-a-sync-failed). |
 | **Last sync was stopped before it finished** | Someone stopped the sync. What it had read is kept. |
+| **Last sync was stopped. The one before it failed: …** | Someone stopped the sync, and the sync before it had ended with an error. The reason is the earlier sync's. |
+| **Last sync was skipped: the desktop app wasn't connected** | A local folder syncs through the desktop app, and the app was not connected when the sync was due. |
 | **Last sync finished, but didn't cover everything** | Part of the source could not be read. The next sync tries that part again. |
 | **Searchable · history starts with the next sync** | The connector was synced before PipesHub recorded sync history. Its records are searchable. |
 | **Off. Nothing syncs.** | The connector is turned off. |
@@ -43,7 +45,7 @@ The time left is an estimate from how fast records were indexed in the last few 
 - **Left out by filters**: items the connector's filters exclude.
 - **Folders, drives and spaces**: the containers the sync went through.
 
-Each item is counted once per sync, however many people can see it.
+Each item is counted once per sync, however many people can see it. A very large sync, of more than about 500,000 items, can count an item again when it meets it a second time. The **Overview** tab then says: **This sync is very large, so some items may be counted more than once.**
 
 A sync that reads only recent changes finds fewer items than the connector holds. For example, **80 found** on a connector with 1,140 records means the sync looked at the 80 items changed lately.
 
@@ -76,7 +78,11 @@ A failed sync keeps its reason. The status line shows it, and on the **Overview*
 
 ## When a new connector is ready
 
-A new connector is ready when its first sync has ended and none of its records is waiting or being indexed. Records that failed don't hold it back. Until then, chat shows **Still being set up**, with the connector's name, and says answers may not include everything from it yet.
+A new connector is ready when a sync of it has succeeded and none of its records is waiting or being indexed. A sync that could not read part of the source also counts, once PipesHub has no repeat of it to run. A first sync that failed or was stopped does not: the connector stays **Still being set up** until a later sync succeeds.
+
+Ready does not mean every record is searchable. Records that failed, and records that are not indexed by setting or by nature, don't hold it back, so check **Couldn't be indexed** and **Not indexed** on the **Overview** tab.
+
+Until the connector is ready, chat shows **Still being set up**, with the connector's name, and says answers may not include everything from it yet.
 
 When the connector is ready, the note goes away within a few minutes, or when the page is reloaded. The person who set up the connector, and the person who last started its sync, get a notification: **… is ready**, with the number of items that are now searchable.
 

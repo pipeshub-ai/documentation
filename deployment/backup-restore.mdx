@@ -7,7 +7,7 @@ icon: "database"
 A Docker Compose install keeps its data in Docker volumes named `<project>_<volume>`. The project is `pipeshub-ai` unless `COMPOSE_PROJECT_NAME` in `.env` says otherwise.
 
 <Warning>
-If you made backups with the commands in an earlier version of the Google Cloud, AWS or Azure guide, [check them](#check-older-backups-for-uploaded-files): they did not include uploaded files.
+If you made backups with the commands in an earlier version of the Google Cloud, AWS or Azure guide, [check them](/deployment/backup-restore#check-older-backups-for-uploaded-files): they did not include uploaded files.
 </Warning>
 
 ## What to back up
@@ -204,7 +204,7 @@ Do these first, **for every restore, including on the same machine**:
 
 1. **Remove the nightly backup job** (`crontab -e`) and let any running backup finish. Otherwise it can start PipesHub on a half-restored install, where the first visitor may be able to create a new administrator account. Add the job back after you have checked the restore.
 2. **If PipesHub still works, take a fresh backup now**, before you change any files. Run the script without `--prune`, so that it deletes nothing.
-3. **Set `IMAGE_TAG`** in the backup's `env.backup` to the release that made the backup, for example `1.3.0`, or `1.3.0-slim` for a slim install ([how to find it](#find-the-release-you-run)). With a moving tag such as `latest`, `slim` or `nightly`, a newer release can start and migrate your restored data. The restore accepts only a release number. If you build from source, use the release you check out.
+3. **Set `IMAGE_TAG`** in the backup's `env.backup` to the release that made the backup, for example `1.3.0`, or `1.3.0-slim` for a slim install ([how to find it](/deployment/backup-restore#find-the-release-you-run)). With a moving tag such as `latest`, `slim` or `nightly`, a newer release can start and migrate your restored data. The restore accepts only a release number. If you build from source, use the release you check out.
 4. **Use that release's deployment files.** Set `REF` to the release that made the backup. This replaces the two files in the install directory, so keep copies if you edited them. On a new machine, first [install Docker](https://docs.docker.com/engine/install/) and copy the backup folder across.
 
    ```bash
@@ -318,11 +318,11 @@ Older versions of the Google Cloud guide, which the AWS and Azure pages linked t
 
   No output means the backup holds no uploaded files. If you changed the mount name in the storage settings, use it in place of `PipesHub`.
 
-If your old backups lack them, the files are still on the original host, in the `pipeshub_root_local` volume. Take a new backup with the [script above](#back-up) now, and replace the old script and cron job. The new script does not delete the old archives.
+If your old backups lack them, the files are still on the original host, in the `pipeshub_root_local` volume. Take a new backup with the [script above](/deployment/backup-restore#back-up) now, and replace the old script and cron job. The new script does not delete the old archives.
 
 ## Restore a backup made with the older GCP commands
 
-Use this only for archives you already have, and do the [steps before a restore](#restore) first, editing `IMAGE_TAG` in your `.env` copy instead of `env.backup`. It does not restore uploaded files: on the original host, the files already in `pipeshub_root_local` are left as they are; on a new machine they are missing. It works for the default Neo4j and Redis setup. These archives hold no Kafka queue, so resync your connectors afterwards if you use Kafka.
+Use this only for archives you already have, and do the [steps before a restore](/deployment/backup-restore#restore) first, editing `IMAGE_TAG` in your `.env` copy instead of `env.backup`. It does not restore uploaded files: on the original host, the files already in `pipeshub_root_local` are left as they are; on a new machine they are missing. It works for the default Neo4j and Redis setup. These archives hold no Kafka queue, so resync your connectors afterwards if you use Kafka.
 
 For one archive of volumes (`pipeshub-backup-*` or `pipeshub-volumes-backup-*`):
 
@@ -391,7 +391,7 @@ Run it with the archive and the `.env` copy made with it (some commands named th
 bash ~/restore-old-pipeshub.sh ~/pipeshub-backups/pipeshub-backup-<timestamp>.tar.gz ~/pipeshub-backups/pipeshub-env-<timestamp>.backup
 ```
 
-There is **no tested restore for `pipeshub-full-backup-*` archives** (native database dumps). Do not use the restore commands that were published with them: over existing data, the Qdrant step could fail without saying so. If the original host still runs, take a new backup with the [script above](#back-up). If the archive is all you have, keep it unchanged and [open an issue](https://github.com/pipeshub-ai/pipeshub-ai/issues) before you try to restore it. **Do not attach the archive or `.env`, or paste their contents:** issues are public, and these files hold your data, passwords and encryption key.
+There is **no tested restore for `pipeshub-full-backup-*` archives** (native database dumps). Do not use the restore commands that were published with them: over existing data, the Qdrant step could fail without saying so. If the original host still runs, take a new backup with the [script above](/deployment/backup-restore#back-up). If the archive is all you have, keep it unchanged and [open an issue](https://github.com/pipeshub-ai/pipeshub-ai/issues) before you try to restore it. **Do not attach the archive or `.env`, or paste their contents:** issues are public, and these files hold your data, passwords and encryption key.
 
 ## Delete everything
 

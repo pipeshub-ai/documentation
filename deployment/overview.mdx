@@ -44,20 +44,141 @@ curl -fsSL https://get.pipeshub.com/install \
 
 See the [Quickstart](/quickstart) for the full list of installer flags.
 
+## Create the first account
+
+<Warning>
+Until the first account exists, **anyone who can reach PipesHub can create it and becomes the administrator**. Do not open port 3000 to the internet, and create your account before you put PipesHub on a public hostname.
+</Warning>
+
+On a remote server, reach PipesHub through an SSH tunnel. Run one of these on your own computer:
+
+```bash
+ssh -L 3000:localhost:3000 user@your-server                               # any server, including AWS and Azure VMs
+gcloud compute ssh your-instance --zone=your-zone -- -L 3000:localhost:3000   # Google Cloud
+```
+
+Leave that session open, go to `http://localhost:3000`, and complete the [onboarding](/onboarding). If the installer chose another port (`APP_PORT` in `.env`), use it in place of the second `3000`.
+
+If you cannot use a tunnel, allow port 3000 only from your own IP address until the account exists.
+
+PipesHub publishes port 3000 on every network interface. Block it in your cloud or network firewall. A host firewall such as `ufw` does not block ports that Docker publishes.
+
 ## Serving it over HTTPS
 
 <Warning>
 Browsers block features PipesHub needs when the page is served over plain HTTP from anything other than `localhost`. The usual symptom is a white screen after a successful deployment. Put a TLS-terminating reverse proxy in front of PipesHub for any deployment people reach by hostname.
 </Warning>
 
-The shape is the same whichever proxy you use:
-
 1. Point a DNS record at the server.
-2. Terminate TLS at Nginx, Caddy, Traefik, Cloudflare, or a cloud load balancer.
-3. Forward traffic to PipesHub on port 3000.
-4. Set the public HTTPS URL during installation, or afterwards with `./install.sh --reconfigure`.
+2. Allow inbound ports `80` and `443`, and nothing else apart from your own SSH access.
+3. Terminate TLS with Caddy, Nginx, a tunnel or a cloud load balancer, and forward to PipesHub on port 3000.
+4. [Tell PipesHub its public URL and that it is behind a proxy](#public-url-and-trust_proxy).
 
-That URL is written to `.env` as `FRONTEND_PUBLIC_URL`, and it is what OAuth callbacks, email invitations and webhooks are built from. If it is wrong, sign-in and connector authorisation break in ways that are hard to trace back.
+### Caddy
+
+[Caddy](https://caddyserver.com/docs/install) gets and renews certificates itself, and passes websockets and streaming responses through without extra settings. Put this in `/etc/caddy/Caddyfile`, then run `sudo systemctl reload caddy`:
+
+```text
+pipeshub.example.com {
+    reverse_proxy localhost:3000
+}
+```
+
+### Nginx
+
+Get the certificate **before** you add a configuration that refers to it:
+
+```bash
+sudo apt install -y nginx certbot python3-certbot-nginx
+sudo certbot certonly --nginx -d pipeshub.example.com --deploy-hook "systemctl reload nginx"
+```
+
+Then save this as `/etc/nginx/conf.d/pipeshub.conf`, with your hostname in all four places:
+
+```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 80;
+    server_name pipeshub.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name pipeshub.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/pipeshub.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/pipeshub.example.com/privkey.pem;
+
+    # Nginx allows 1 MB by default, which rejects most uploads
+    client_max_body_size 1g;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+
+        # Websockets
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+
+        # Streamed chat answers and long requests
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+With a certificate from your own authority, skip `certbot` and point the two `ssl_certificate` lines at your files.
+
+### Cloud load balancers
+
+- Allow port 3000 on the server **only from the load balancer**, never from the internet.
+- Raise the idle or request timeout, which is short by default, or websockets and streamed answers are cut off.
+- Use `/api/v1/health` as the health check path.
+
+### Public URL and TRUST_PROXY
+
+In `.env`, set the URL people use and how many proxies are in front of PipesHub:
+
+```bash
+FRONTEND_PUBLIC_URL=https://pipeshub.example.com
+TRUST_PROXY=1
+```
+
+Then apply it:
+
+```bash
+./install.sh --no-pull
+```
+
+`FRONTEND_PUBLIC_URL` is what OAuth callbacks, email invitations and webhooks are built from. If it is wrong, sign-in and connector authorisation break in ways that are hard to trace back.
+
+`TRUST_PROXY` lets PipesHub read each visitor's address from the proxy. Without it, everyone appears to come from the proxy and [shares one sign-in rate limit](/deployment/environment-variables#rate-limits-and-proxies).
+
+| In front of PipesHub | `TRUST_PROXY` |
+|---|---|
+| Caddy or Nginx on the server, or Cloudflare Tunnel | `1` |
+| AWS Application Load Balancer | `1` |
+| Google Cloud external Application Load Balancer (it adds two addresses) | `2` |
+| Azure Application Gateway, with a rewrite rule that sets `X-Forwarded-For` to `{var_add_x_forwarded_for_proxy}` (this removes the port it adds) | `1` |
+
+Add 1 for each further proxy in the chain. For a CDN in front of Caddy, also list the CDN's address ranges in Caddy's [`trusted_proxies`](https://caddyserver.com/docs/caddyfile/options#trusted-proxies), or Caddy drops the visitor's address. Never set `TRUST_PROXY` to `true`.
+
+`./install.sh --reconfigure` rewrites `.env` without `TRUST_PROXY`, and clears `FRONTEND_PUBLIC_URL` unless you enter it again. Check both afterwards.
 
 ## Choosing your backends
 
@@ -67,13 +188,13 @@ The installer asks which graph database, message broker and key-value store to u
 |---|---|---|
 | Graph database | `DATA_STORE` | `neo4j` (or `arangodb`) |
 | Key-value store | `KV_STORE_TYPE` | `redis` (or `etcd`) |
-| Message broker | `MESSAGE_BROKER` | `kafka` on a full install, `redis` on slim |
+| Message broker | `MESSAGE_BROKER` | `redis` (or `kafka`) |
 
 The vector database is Qdrant, and the installer does not ask about it. The
 provider is chosen by `VECTOR_DB_TYPE`, which defaults to `qdrant` when unset,
 and the Docker Compose deployment does not set that variable.
 
-Kafka is worth choosing when you expect sustained high-volume indexing across many connectors. Redis Streams is simpler to run, and is what the slim deployment uses.
+Kafka is worth choosing when you expect sustained high-volume indexing across many connectors. Redis Streams is simpler to run, and is the default for every deployment type.
 
 ## Day-two operations
 
@@ -92,9 +213,9 @@ Run these from the directory the installer prints when it finishes:
 
 ## Cloud guides
 
-- [Google Cloud](/deployment/vendor/gcp) — a complete worked example including firewall rules, Nginx, backup and restore.
+- [Google Cloud](/deployment/vendor/gcp) — a complete worked example including firewall rules and HTTPS.
 - [AWS](/deployment/vendor/aws)
 - [Azure](/deployment/vendor/azure)
 - [Private cloud and on-premises](/deployment/vendor/private)
 
-The GCP guide is the most detailed. The steps that are not GCP-specific — installing Docker, running the installer, setting up the reverse proxy, backing up volumes — apply anywhere.
+The GCP guide is the most detailed. The steps that are not GCP-specific, such as installing Docker and running the installer, apply anywhere. So do [HTTPS](#serving-it-over-https) and [backup and restore](/deployment/backup-restore).

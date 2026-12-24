@@ -10,7 +10,7 @@ PipesHub 1.0 migrates the graph database one way, changes some defaults and remo
 
 <Steps>
   <Step title="Back up">
-    On first start, 1.0 migrates the graph database (Neo4j or ArangoDB) to a new model for hierarchy and permissions. **A release older than 1.0.0 cannot read the migrated graph**, so the only way back is a restore. Follow [Backup and restore](/deployment/backup-restore) and keep `.env` with the backup.
+    On first start, 1.0 migrates the graph database (Neo4j or ArangoDB) to a new model for hierarchy and permissions. **A release older than 1.0.0 cannot read the migrated graph**, so the only way back is a restore. Follow [Backup and restore](/deployment/backup-restore) and keep `.env` with the backup. On Kubernetes, first [copy Local storage files](/deployment/kubernetes#copy-local-storage-files) from every app pod, before you stop or change anything.
   </Step>
   <Step title="Check how people sign in">
     If your workspace used generic OAuth sign-in, read [Authentication](/auth) first: some people may need to set a password. SAML sign-in is kept, and needs a license key that covers it; see [SAML SSO](/auth/saml).
@@ -56,13 +56,28 @@ It downloads the files into `./pipeshub` (or `PIPESHUB_DIR`) and reuses the `.en
 
 ### Kubernetes
 
+Use the chart from the release tag you are installing: release tag `v<version>` goes with image tag `<version>`. Do not use `--reuse-values`; it keeps the old chart's defaults, and the new templates fail to render.
+
+<Warning>
+The upgrade replaces the app pod, and on Kubernetes files kept in Local storage are on that pod's temporary disk. [Copy them out](/deployment/kubernetes#copy-local-storage-files) first. The new pod does not have them: they are missing in the app until you restore them, and we have not tested a restore step on a cluster.
+</Warning>
+
+Export the values your release holds, then upgrade with them. This keeps your passwords and encryption key. Use your namespace and preset (`local` or `cloud`; for EKS, see [Amazon EKS](/deployment/kubernetes#amazon-eks)):
+
 ```bash
-helm upgrade pipeshub-ai ./deployment/helm/pipeshub-ai --reuse-values \
-  --set image.tag=<tag> \
+git fetch --depth 1 origin tag v<version>
+git checkout v<version>
+helm dependency build ./deployment/helm/pipeshub-ai
+(umask 077; helm get values pipeshub-ai -n <namespace> -o yaml > pipeshub-current.yaml)
+helm upgrade pipeshub-ai ./deployment/helm/pipeshub-ai \
+  --namespace <namespace> \
+  -f ./deployment/helm/pipeshub-ai/values-<preset>.yaml \
+  -f pipeshub-current.yaml \
+  --set image.tag=<version> \
   --set qdrant.apiKey="<your key>"
 ```
 
-Use the chart from the repository at the release you are installing.
+`qdrant.apiKey` is needed if your release never had one. Otherwise pass the key you already use, or leave the flag out.
 
 ### Watch the first start
 

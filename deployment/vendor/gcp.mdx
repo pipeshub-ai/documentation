@@ -16,7 +16,7 @@ PipesHub uses a modern, distributed database architecture:
 - **Neo4j**: Graph database for relationships and complex queries
 - **Qdrant**: High-performance vector database for semantic search and AI embeddings
 - **Redis**: In-memory cache for session management and real-time data, and the default message broker / KV store
-- **Kafka** (optional): Used instead of Redis as the message broker, if selected during installation ("full" deployment)
+- **Kafka** (optional): Used instead of Redis as the message broker, if selected during installation
 
 ## Minimum Requirements
 
@@ -79,20 +79,11 @@ Choose an instance type based on your workload requirements:
 
   <Step title="Configure Firewall Rules">
     
-After creating your VM, configure firewall rules to allow traffic:
+The two checkboxes above (**Allow HTTP traffic** and **Allow HTTPS traffic**) open ports `80` and `443`. That is all PipesHub needs from the internet. Keep SSH limited to your own addresses.
 
-1. Go to **VPC Network** > **Firewall**
-2. Click **Create Firewall Rule**
-3. Configure the rule:
-   - **Name**: `allow-pipeshub`
-   - **Target tags**: Add a network tag (e.g., `pipeshub-server`)
-   - **Source IP ranges**: `0.0.0.0/0` (or restrict to your organization's IP range)
-   - **Protocols and ports**: 
-     - ✅ tcp:80
-     - ✅ tcp:443
-     - ✅ tcp:3000
-
-4. Go back to your VM instance and add the network tag under **Edit** > **Network tags**
+<Warning>
+**Do not add a rule that opens port 3000 to the internet.** Until the first account exists, anyone who can reach PipesHub can create it and becomes the administrator. You create that account over an SSH tunnel, below.
+</Warning>
 
   </Step>
 
@@ -164,7 +155,7 @@ newgrp docker
 Install required network utilities:
 
 ```bash
-sudo apt install -y net-tools nginx git
+sudo apt install -y net-tools git
 ```
 
   </Step>
@@ -219,6 +210,18 @@ See [Advanced Deployment Options](https://github.com/pipeshub-ai/pipeshub-ai/blo
 
   </Step>
 
+  <Step title="Create the First Account">
+
+Do this now, before PipesHub has a public hostname. On your own computer, open an SSH tunnel:
+
+```bash
+gcloud compute ssh your-instance-name --zone=your-zone -- -L 3000:localhost:3000
+```
+
+Then open `http://localhost:3000` and complete the [onboarding](/onboarding). Anyone who reaches PipesHub before you do can create the administrator account. See [Create the first account](/deployment/overview#create-the-first-account).
+
+  </Step>
+
   <Step title="Stop PipesHub (When Needed)">
     
 To stop the services (data preserved):
@@ -244,50 +247,15 @@ cd ~/pipeshub
 **HTTPS is required for production deployments.** PipesHub enforces stricter security checks, and browsers will block certain requests when the application is served over HTTP. If you see a white screen after deployment, this is likely the cause.
 </Warning>
 
-You have several options to set up HTTPS:
+Create the first account (above) before you do this. You have several options:
 
-### Option 1: Nginx Reverse Proxy
+### Option 1: Caddy or Nginx on the VM
 
-Configure Nginx as a reverse proxy to terminate HTTPS traffic and forward to the PipesHub frontend:
-
-```nginx
-server {
-    listen 80;
-    server_name your-domain.com;
-    return 301 https://$server_name$request_uri;
-}
-
-server {
-    listen 443 ssl http2;
-    server_name your-domain.com;
-
-    ssl_certificate /etc/ssl/certs/your-cert.pem;
-    ssl_certificate_key /etc/ssl/private/your-key.pem;
-
-    location / {
-        proxy_pass http://localhost:3000;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header Host $host;
-        proxy_cache_bypass $http_upgrade;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-}
-```
-
-Get a free SSL certificate using [Let's Encrypt](https://letsencrypt.org/):
-
-```bash
-sudo apt install certbot python3-certbot-nginx
-sudo certbot --nginx -d your-domain.com
-```
+Follow [Serving it over HTTPS](/deployment/overview#serving-it-over-https). Caddy is the shortest; the Nginx example there covers certificates, large uploads, websockets and streaming.
 
 ### Option 2: Cloudflare Tunnel
 
-Use [Cloudflare Tunnel](https://www.cloudflare.com/products/tunnel/) for zero-configuration HTTPS:
+Use [Cloudflare Tunnel](https://www.cloudflare.com/products/tunnel/) for HTTPS without opening any inbound port:
 
 ```bash
 # Install cloudflared
@@ -308,11 +276,15 @@ cloudflared tunnel run --url http://localhost:3000 pipeshub
 Use GCP's built-in Load Balancer with managed SSL certificates:
 
 1. Go to **Network Services** > **Load Balancing**
-2. Create an HTTPS Load Balancer
-3. Configure backend to point to your VM instance on port 3000
-4. Set up a managed SSL certificate for your domain
+2. Create a global external Application Load Balancer with HTTPS
+3. Configure the backend to point to your VM instance on port 3000, with `/api/v1/health` as the health check path
+4. Raise the backend service timeout (30 seconds by default) to `3600`, so websockets and streamed answers are not cut off
+5. Set up a managed SSL certificate for your domain
+6. Add a firewall rule that allows tcp:3000 to the VM **only** from Google's load balancer ranges, `130.211.0.0/22` and `35.191.0.0/16`
 
-For detailed HTTPS setup instructions, refer to the [Quickstart Guide](/quickstart).
+### Finish the setup
+
+Whichever option you use, set `FRONTEND_PUBLIC_URL` and `TRUST_PROXY` in `~/pipeshub/.env` and apply them, as described in [Public URL and TRUST_PROXY](/deployment/overview#public-url-and-trust_proxy). The value is `1` for options 1 and 2, and `2` for the load balancer.
 
 ## Access PipesHub
 
@@ -327,10 +299,9 @@ The first startup may take a few minutes as Docker pulls images and initializes 
 
 After accessing PipesHub for the first time:
 
-1. Complete the **onboarding setup**
-2. Choose your account type (**Individual** or **Enterprise**)
-3. Configure your AI models and connectors
-4. Set up user management and permissions
+1. Complete the **onboarding setup**, if you have not already
+2. Configure your AI models and connectors
+3. Set up user management and permissions
 
 For detailed onboarding instructions, see the [Onboarding Guide](/onboarding).
 
@@ -344,7 +315,7 @@ For detailed onboarding instructions, see the [Onboarding Guide](/onboarding).
 
 ### Cannot Access on Port 3000
 
-**Cause**: Firewall rules not configured or service not running.
+**Cause**: Port 3000 is meant to be closed to the internet. Use an SSH tunnel or your HTTPS address. If the tunnel does not connect either, the service may not be running.
 
 **Solution**: 
 ```bash
@@ -419,454 +390,17 @@ To pin a specific version instead of the rolling `latest`/`slim` tag, pass `--ve
 
 ### Backup Data
 
+Follow [Backup and restore](/deployment/backup-restore). It has one script that copies every data volume, including uploaded files, and can run every night.
+
 <Warning>
-**Never use simple file copy methods (like `tar`) on live database volumes.** This can result in corrupted backups and data loss. Always use native database backup tools or stop the application before backing up.
+Backup commands that were on this page before **did not include uploaded files** (the `pipeshub_root_local` volume). If you used them, [check your backups](/deployment/backup-restore#check-older-backups-for-uploaded-files) and take a new one.
 </Warning>
 
-PipesHub uses multiple databases and storage systems. Choose one of the following backup strategies. The commands below cover MongoDB, Neo4j, Qdrant, Redis and the application data volume only; for a backup of every volume (including ArangoDB, etcd and Kafka when you use them), follow [Backup and Restore](/deployment/backup-restore).
-
-<Note>
-Backup and restore copy-paste blocks `cd ~/pipeshub` themselves so Compose finds `docker-compose.yml` and loads `COMPOSE_PROFILES` from `.env`. Compose names containers `{project}-{service}-1` (default project `pipeshub-ai`), so use `docker compose -p pipeshub-ai exec <service>` rather than `docker exec mongodb`. The `kafka-1` service only exists if you selected Kafka as the message broker during installation; if you're on the default (Redis broker), skip that command.
-</Note>
-
-<AccordionGroup>
-
-<Accordion title="Option 1: Native Database Tools (Recommended for Production)" icon="shield-check">
-
-Use database-specific backup tools that create consistent snapshots without downtime:
-
-```bash
-cd ~/pipeshub
-set -a
-. ./.env
-set +a
-
-mkdir -p ~/pipeshub-backups
-BACKUP_DATE=$(date +%Y%m%d-%H%M%S)
-
-# Backup MongoDB using mongodump
-sudo docker compose -p pipeshub-ai exec -T mongodb mongodump \
-  --out=/tmp/mongodb-backup \
-  --authenticationDatabase=admin \
-  --username="${MONGO_USERNAME}" --password="${MONGO_PASSWORD}"
-sudo docker compose -p pipeshub-ai cp mongodb:/tmp/mongodb-backup \
-  ~/pipeshub-backups/mongodb-backup-${BACKUP_DATE}
-sudo docker compose -p pipeshub-ai exec -T mongodb rm -rf /tmp/mongodb-backup
-
-# Backup Neo4j using neo4j-admin
-# `neo4j-admin database dump` requires an OFFLINE database (Community Edition),
-# so stop the container and dump directly from its volume via a throwaway container.
-# neo4j is profile-gated — COMPOSE_PROFILES must be loaded from ~/pipeshub/.env.
-sudo docker compose -p pipeshub-ai stop neo4j
-mkdir -p ~/pipeshub-backups/neo4j-backup-${BACKUP_DATE}
-sudo docker run --rm \
-  -v pipeshub-ai_neo4j_data:/data \
-  -v ~/pipeshub-backups/neo4j-backup-${BACKUP_DATE}:/backup \
-  neo4j:5.26.0 \
-  neo4j-admin database dump neo4j --to-path=/backup
-sudo docker compose -p pipeshub-ai start neo4j
-
-# Backup Qdrant using the full-storage snapshot API.
-# The qdrant image has no curl, publishes no host port, and requires QDRANT_API_KEY
-# (sourced from .env above). Call the API from a curl sidecar on the Compose network
-# ({project}_pipeshub → pipeshub-ai_pipeshub). The API only creates the snapshot
-# server-side — copy that file out of /qdrant/snapshots.
-QDRANT_SNAPSHOT_RESPONSE=$(sudo docker run --rm --network pipeshub-ai_pipeshub curlimages/curl \
-  -sS -X POST -H "api-key: ${QDRANT_API_KEY}" 'http://qdrant:6333/snapshots')
-QDRANT_SNAPSHOT_NAME=$(echo "$QDRANT_SNAPSHOT_RESPONSE" | grep -oP '"name"\s*:\s*"\K[^"]+')
-if [ -z "$QDRANT_SNAPSHOT_NAME" ]; then
-  echo "Qdrant snapshot failed: ${QDRANT_SNAPSHOT_RESPONSE}"
-else
-  sudo docker compose -p pipeshub-ai cp "qdrant:/qdrant/snapshots/${QDRANT_SNAPSHOT_NAME}" \
-    ~/pipeshub-backups/qdrant-backup-${BACKUP_DATE}.snapshot
-fi
-
-# Backup Redis using BGSAVE (asynchronous — wait until it finishes).
-# The installer always writes REDIS_PASSWORD; omit -a only if you cleared it.
-REDIS_AUTH=(--no-auth-warning)
-[ -n "${REDIS_PASSWORD:-}" ] && REDIS_AUTH+=(-a "${REDIS_PASSWORD}")
-REDIS_BGSAVE=$(sudo docker compose -p pipeshub-ai exec -T redis redis-cli "${REDIS_AUTH[@]}" BGSAVE)
-echo "${REDIS_BGSAVE}"
-if echo "${REDIS_BGSAVE}" | grep -qi 'Background saving started'; then
-  while sudo docker compose -p pipeshub-ai exec -T redis redis-cli "${REDIS_AUTH[@]}" INFO persistence \
-    | grep -q '^rdb_bgsave_in_progress:1'; do
-    sleep 1
-  done
-  if sudo docker compose -p pipeshub-ai exec -T redis redis-cli "${REDIS_AUTH[@]}" INFO persistence \
-    | grep -q '^rdb_last_bgsave_status:ok'; then
-    sudo docker compose -p pipeshub-ai cp redis:/data/dump.rdb \
-      ~/pipeshub-backups/redis-backup-${BACKUP_DATE}.rdb
-  else
-    echo "Redis BGSAVE failed — not copying dump.rdb"
-  fi
-else
-  echo "Redis BGSAVE did not start — not copying dump.rdb"
-fi
-
-# Backup application data (safe to use tar for non-database files)
-sudo docker run --rm \
-  -v pipeshub-ai_pipeshub_data:/data \
-  -v ~/pipeshub-backups:/backup \
-  ubuntu tar czf /backup/pipeshub-data-backup-${BACKUP_DATE}.tar.gz /data
-
-# Backup .env file
-cp .env ~/pipeshub-backups/.env.backup-${BACKUP_DATE}
-
-# Create compressed archive of all backups (adjust file list to match your selected components)
-tar czf ~/pipeshub-backups/pipeshub-full-backup-${BACKUP_DATE}.tar.gz \
-  -C ~/pipeshub-backups \
-  mongodb-backup-${BACKUP_DATE} \
-  neo4j-backup-${BACKUP_DATE} \
-  qdrant-backup-${BACKUP_DATE}.snapshot \
-  redis-backup-${BACKUP_DATE}.rdb \
-  pipeshub-data-backup-${BACKUP_DATE}.tar.gz \
-  .env.backup-${BACKUP_DATE}
-
-echo "Backup completed: pipeshub-full-backup-${BACKUP_DATE}.tar.gz"
-```
-
-**Advantages:**
-- Minimal downtime (MongoDB, Qdrant, and Redis are backed up live; only Neo4j is briefly stopped for its offline dump)
-- Consistent database snapshots
-- Safe for production environments
-- Uses native tools designed for each database
-
-</Accordion>
-
-<Accordion title="Option 2: Stop Application First (Simple and Safe)" icon="power-off">
-
-If you prefer a simpler approach and can tolerate downtime:
-
-```bash
-# Create backup directory
-mkdir -p ~/pipeshub-backups
-BACKUP_DATE=$(date +%Y%m%d-%H%M%S)
-
-# Stop PipesHub (ensures no data is being written)
-cd ~/pipeshub && ./install.sh --stop
-
-# Now it's safe to backup volumes using tar
-sudo docker run --rm \
-  -v pipeshub-ai_mongodb_data:/data/mongodb \
-  -v pipeshub-ai_neo4j_data:/data/neo4j \
-  -v pipeshub-ai_qdrant_storage:/data/qdrant \
-  -v pipeshub-ai_redis_data:/data/redis \
-  -v pipeshub-ai_pipeshub_data:/data/pipeshub \
-  -v ~/pipeshub-backups:/backup \
-  ubuntu tar czf /backup/pipeshub-volumes-backup-${BACKUP_DATE}.tar.gz /data
-
-# Backup .env file
-cp .env ~/pipeshub-backups/.env.backup-${BACKUP_DATE}
-
-# Restart PipesHub
-cd ~/pipeshub && ./install.sh --no-pull
-
-echo "Backup completed: pipeshub-volumes-backup-${BACKUP_DATE}.tar.gz"
-```
-
-**Advantages:**
-- Simple and straightforward
-- Single backup file for all data
-- Guaranteed data consistency
-- Easy to automate
-
-</Accordion>
-
-<Accordion title="Automated Backup Script" icon="clock">
-
-Create a backup script for regular automated backups:
-
-```bash
-# Create backup script
-cat > ~/backup-pipeshub.sh <<'EOF'
-#!/bin/bash
-set -e
-
-BACKUP_DIR=~/pipeshub-backups
-BACKUP_DATE=$(date +%Y%m%d-%H%M%S)
-RETENTION_DAYS=30
-
-mkdir -p "$BACKUP_DIR"
-
-# Stop services
-"$HOME/pipeshub/install.sh" --stop
-
-# Backup all volumes
-sudo docker run --rm \
-  -v pipeshub-ai_mongodb_data:/data/mongodb \
-  -v pipeshub-ai_neo4j_data:/data/neo4j \
-  -v pipeshub-ai_qdrant_storage:/data/qdrant \
-  -v pipeshub-ai_redis_data:/data/redis \
-  -v pipeshub-ai_pipeshub_data:/data/pipeshub \
-  -v "$BACKUP_DIR":/backup \
-  ubuntu tar czf /backup/pipeshub-backup-${BACKUP_DATE}.tar.gz /data
-
-# Back up .env (SECRET_KEY and database passwords); the volumes are unusable without it
-cp "$HOME/pipeshub/.env" "$BACKUP_DIR/pipeshub-env-${BACKUP_DATE}.backup"
-chmod 600 "$BACKUP_DIR/pipeshub-env-${BACKUP_DATE}.backup"
-
-# Restart services (--yes: cron has no terminal to answer the launch prompt)
-"$HOME/pipeshub/install.sh" --yes --no-pull
-
-# Delete old backups
-find "$BACKUP_DIR" \( -name "pipeshub-backup-*.tar.gz" -o -name "pipeshub-env-*.backup" \) -mtime +$RETENTION_DAYS -delete
-
-# Upload to GCS (optional)
-# gsutil cp "$BACKUP_DIR/pipeshub-backup-${BACKUP_DATE}.tar.gz" gs://your-bucket/backups/
-
-echo "Backup completed: pipeshub-backup-${BACKUP_DATE}.tar.gz"
-EOF
-
-chmod +x ~/backup-pipeshub.sh
-
-# Schedule with cron (daily at 2 AM)
-(crontab -l 2>/dev/null; echo "0 2 * * * ~/backup-pipeshub.sh >> ~/pipeshub-backup.log 2>&1") | crontab -
-```
-
-Each backup includes a copy of `.env`, which holds secrets, so keep the backup directory private. When you restore, put that file back at `~/pipeshub/.env` before you start the services.
-
-The script runs `sudo docker`, which needs a password unless cron's user may run it without one. Add that user to the `docker` group and drop `sudo` from the script.
-
-**Features:**
-- Automated daily backups at 2 AM
-- 30-day retention policy
-- Automatic cleanup of old backups
-- Optional GCS upload for off-site storage
-- Logging for monitoring
-
-</Accordion>
-
-</AccordionGroup>
-
-<Note>
-For production environments, upload backups to Google Cloud Storage (GCS) for long-term retention and disaster recovery. Use `gsutil` to automate uploads.
-</Note>
+To keep a copy off the VM, upload the backup folder to Cloud Storage after the script succeeds, for example with `gcloud storage cp -r`. The folder contains `.env`, so keep the bucket private.
 
 ### Restore Data
 
-<Warning>
-Always test your backup and restore procedures in a non-production environment before relying on them for disaster recovery.
-</Warning>
-
-Choose the restore method that matches your backup strategy:
-
-<AccordionGroup>
-
-<Accordion title="Restore from Native Backup Tools" icon="database">
-
-Use this method if you created backups using Option 1 (native database tools):
-
-```bash
-BACKUP_DATE="YYYYMMDD-HHMMSS"  # Replace with your backup date
-
-# Stop PipesHub
-cd ~/pipeshub && ./install.sh --stop
-
-# Extract full backup if using compressed archive
-cd ~/pipeshub-backups
-tar xzf pipeshub-full-backup-${BACKUP_DATE}.tar.gz
-
-# Compose needs the project directory (and .env / COMPOSE_PROFILES) — not the backup folder
-cd ~/pipeshub
-set -a
-. ./.env
-set +a
-
-# Start only MongoDB. Neo4j, Qdrant, and Redis restores write into stopped volumes
-# (`neo4j-admin database load`, Qdrant `--storage-snapshot`, and Redis AOF vs dump.rdb).
-sudo docker compose -p pipeshub-ai up -d mongodb
-
-# Wait for databases to be ready
-sleep 10
-
-# Restore MongoDB
-sudo docker compose -p pipeshub-ai cp ~/pipeshub-backups/mongodb-backup-${BACKUP_DATE} \
-  mongodb:/tmp/mongodb-backup
-sudo docker compose -p pipeshub-ai exec -T mongodb mongorestore \
-  /tmp/mongodb-backup \
-  --drop \
-  --authenticationDatabase=admin \
-  --username="${MONGO_USERNAME}" --password="${MONGO_PASSWORD}"
-sudo docker compose -p pipeshub-ai exec -T mongodb rm -rf /tmp/mongodb-backup
-
-# Restore Neo4j — load directly into its (stopped) volume via a throwaway container
-sudo docker run --rm \
-  -v pipeshub-ai_neo4j_data:/data \
-  -v ~/pipeshub-backups/neo4j-backup-${BACKUP_DATE}:/backup \
-  neo4j:5.26.0 \
-  neo4j-admin database load neo4j --from-path=/backup --overwrite-destination=true
-
-# Now start Neo4j
-sudo docker compose -p pipeshub-ai up -d neo4j
-
-# Restore Qdrant — full-storage snapshots can only be restored via the Qdrant CLI
-# at startup (there is no REST API for this), so load it into the volume with a
-# throwaway container before bringing the "qdrant" service back up.
-sudo docker compose -p pipeshub-ai rm -sf qdrant
-sudo docker run -d --name qdrant-restore \
-  -v pipeshub-ai_qdrant_storage:/qdrant/storage \
-  -v ~/pipeshub-backups:/snapshots \
-  qdrant/qdrant:v1.15 \
-  ./qdrant --storage-snapshot "/snapshots/qdrant-backup-${BACKUP_DATE}.snapshot"
-# Wait for the snapshot to finish loading — check `docker logs qdrant-restore`
-# if it needs longer, then remove the throwaway container
-sleep 20
-sudo docker rm -f qdrant-restore
-sudo docker compose -p pipeshub-ai up -d qdrant
-
-# Restore Redis. This stack runs --appendonly yes. If AOF is on at start and
-# there is no AOF manifest, Redis creates an empty AOF and ignores dump.rdb.
-# Load the RDB with AOF off, then turn AOF on so Redis rewrites AOF from the
-# restored dataset before Compose starts it the normal way.
-sudo docker compose -p pipeshub-ai stop redis
-sudo docker rm -f redis-restore 2>/dev/null || true
-sudo docker run --rm \
-  -v pipeshub-ai_redis_data:/data \
-  -v ~/pipeshub-backups:/backup \
-  ubuntu \
-  sh -c "rm -rf /data/appendonlydir && cp /backup/redis-backup-${BACKUP_DATE}.rdb /data/dump.rdb"
-sudo docker run -d --name redis-restore --network none \
-  -v pipeshub-ai_redis_data:/data \
-  redis:7.4-bookworm redis-server --appendonly no --dir /data
-until sudo docker exec redis-restore redis-cli ping 2>/dev/null | grep -q PONG; do sleep 1; done
-sudo docker exec redis-restore redis-cli CONFIG SET appendonly yes
-sleep 1
-until sudo docker exec redis-restore redis-cli INFO persistence \
-  | grep -q '^aof_rewrite_in_progress:0'; do sleep 1; done
-sudo docker stop redis-restore && sudo docker rm redis-restore
-sudo docker compose -p pipeshub-ai up -d redis
-
-# Restore application data
-sudo docker run --rm \
-  -v pipeshub-ai_pipeshub_data:/data \
-  -v ~/pipeshub-backups:/backup \
-  ubuntu tar xzf /backup/pipeshub-data-backup-${BACKUP_DATE}.tar.gz -C /
-
-# Bring the app and remaining profile services back
-sudo docker compose -p pipeshub-ai up -d
-
-echo "Restore completed successfully"
-```
-
-</Accordion>
-
-<Accordion title="Restore from Volume Backup" icon="hard-drive">
-
-Use this method if you used Option 2 (stopped application backup):
-
-```bash
-BACKUP_DATE="YYYYMMDD-HHMMSS"  # Replace with your backup date
-
-# Stop PipesHub
-cd ~/pipeshub && ./install.sh --stop
-
-# Remove old volumes
-sudo docker volume rm pipeshub-ai_mongodb_data
-sudo docker volume rm pipeshub-ai_neo4j_data
-sudo docker volume rm pipeshub-ai_qdrant_storage
-sudo docker volume rm pipeshub-ai_redis_data
-sudo docker volume rm pipeshub-ai_pipeshub_data
-
-# Restore all volumes
-sudo docker run --rm \
-  -v pipeshub-ai_mongodb_data:/data/mongodb \
-  -v pipeshub-ai_neo4j_data:/data/neo4j \
-  -v pipeshub-ai_qdrant_storage:/data/qdrant \
-  -v pipeshub-ai_redis_data:/data/redis \
-  -v pipeshub-ai_pipeshub_data:/data/pipeshub \
-  -v ~/pipeshub-backups:/backup \
-  ubuntu tar xzf /backup/pipeshub-volumes-backup-${BACKUP_DATE}.tar.gz -C /
-
-# Restore .env file if needed
-cp ~/pipeshub-backups/.env.backup-${BACKUP_DATE} .env
-
-# Restart PipesHub
-cd ~/pipeshub && ./install.sh --no-pull
-
-echo "Restore completed successfully"
-```
-
-</Accordion>
-
-<Accordion title="Restore from Automated Backup Script" icon="rotate-right">
-
-If you used the automated backup script:
-
-```bash
-BACKUP_DATE="YYYYMMDD-HHMMSS"  # Replace with your backup date
-
-# Stop PipesHub
-cd ~/pipeshub && ./install.sh --stop
-
-# Remove old volumes
-sudo docker volume rm pipeshub-ai_mongodb_data
-sudo docker volume rm pipeshub-ai_neo4j_data
-sudo docker volume rm pipeshub-ai_qdrant_storage
-sudo docker volume rm pipeshub-ai_redis_data
-sudo docker volume rm pipeshub-ai_pipeshub_data
-
-# Download from GCS if needed
-# gsutil cp gs://your-bucket/backups/pipeshub-backup-${BACKUP_DATE}.tar.gz ~/pipeshub-backups/
-
-# Restore all volumes
-sudo docker run --rm \
-  -v pipeshub-ai_mongodb_data:/data/mongodb \
-  -v pipeshub-ai_neo4j_data:/data/neo4j \
-  -v pipeshub-ai_qdrant_storage:/data/qdrant \
-  -v pipeshub-ai_redis_data:/data/redis \
-  -v pipeshub-ai_pipeshub_data:/data/pipeshub \
-  -v ~/pipeshub-backups:/backup \
-  ubuntu tar xzf /backup/pipeshub-backup-${BACKUP_DATE}.tar.gz -C /
-
-# Restart PipesHub
-cd ~/pipeshub && ./install.sh --no-pull
-
-echo "Restore completed successfully"
-```
-
-</Accordion>
-
-<Accordion title="Verify Restore" icon="check-circle">
-
-After restoring, verify that all services are running correctly:
-
-```bash
-cd ~/pipeshub
-set -a
-. ./.env
-set +a
-
-# Check container status
-sudo docker compose -p pipeshub-ai ps
-
-# Check logs for errors
-sudo docker compose -p pipeshub-ai logs --tail=50
-
-# Test database connections
-sudo docker compose -p pipeshub-ai exec -T mongodb mongosh --eval "db.adminCommand('ping')"
-sudo docker compose -p pipeshub-ai exec -T neo4j wget -qO- http://localhost:7474
-sudo docker compose -p pipeshub-ai exec -T qdrant bash -c ':> /dev/tcp/127.0.0.1/6333'
-if [ -n "${REDIS_PASSWORD:-}" ]; then
-  sudo docker compose -p pipeshub-ai exec -T redis redis-cli -a "${REDIS_PASSWORD}" --no-auth-warning ping
-else
-  sudo docker compose -p pipeshub-ai exec -T redis redis-cli ping
-fi
-
-# Access the application
-echo "Access PipesHub at https://your-domain.com"
-```
-
-**Verification Checklist:**
-- ✅ All containers are running
-- ✅ No error messages in logs
-- ✅ All databases respond to health checks
-- ✅ Application UI is accessible
-- ✅ User data is visible
-- ✅ Connectors are functioning
-
-</Accordion>
-
-</AccordionGroup>
+Follow [Restore](/deployment/backup-restore#restore). For archives made with the commands that were on this page before, see [Restore a backup made with the older GCP commands](/deployment/backup-restore#restore-a-backup-made-with-the-older-gcp-commands).
 
 ## Next Steps
 

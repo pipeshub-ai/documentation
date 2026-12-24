@@ -23,7 +23,7 @@ An administrator login (`postgres`, or your managed service's admin user) is nee
 
 ## The start-up login check
 
-Each transaction switches the connection to the service's role, so row security applies to every statement. That switch is not a boundary: any statement can run `RESET ROLE` and go back to the login it connected as, or `SET ROLE` to any other role the login is a member of. So the Python services check the main login (`PG_CORE_URL`, or `PGVECTOR_DSN` for the vector store) and the jobs login (`PG_JOBS_URL`, or `PGVECTOR_JOBS_DSN`) when they start.
+Each transaction switches the connection to the service's role, so row security applies to every statement. That switch is not a boundary: any statement can run `RESET ROLE` and go back to the login it connected as, or `SET ROLE` to any other role the login is a member of. So the Python services check the main login (`PG_CORE_URL`, or `PGVECTOR_DSN` for the vector store) and the jobs login (`PG_JOBS_URL`, or `PGVECTOR_JOBS_DSN`) when they start. When `PG_RESERVED_DATABASE` is set, they also check the main login on that database, because each database has its own tables and functions.
 
 A service refuses to start when its login can reach any of these roles, directly or through other roles. Membership counts whether or not it was granted with `INHERIT` or `SET`:
 
@@ -31,7 +31,7 @@ A service refuses to start when its login can reach any of these roles, directly
 - a managed service's administrator group: `rds_superuser` (Amazon RDS and Aurora), `cloudsqlsuperuser` (Cloud SQL), `alloydbsuperuser` (AlloyDB), `azure_pg_admin` (Azure Database for PostgreSQL);
 - `pg_read_all_data` or `pg_write_all_data`;
 - the server-file roles: `pg_read_server_files`, `pg_write_server_files`, `pg_execute_server_program`;
-- a role whose row-security policies cover every row: `pipeshub_backup`, `pipeshub_import`, `pipeshub_vetted_*`;
+- a role whose row-security policies cover every row: `pipeshub_backup`, `pipeshub_import`, `pipeshub_vetted_*`, and `pipeshub_jobs` for every login except the jobs login;
 - an owner of a `SECURITY DEFINER` function;
 - an owner of a table with row security, for example `pipeshub_owner`, which `pipeshub_migrate` belongs to.
 
@@ -59,7 +59,7 @@ never an administrator or the migration login
 | `login_reads_all` | `pg_read_all_data` |
 | `login_writes_all` | `pg_write_all_data` |
 | `login_server_files` | A server-file role |
-| `login_unscoped_role` | `pipeshub_backup`, `pipeshub_import` or a `pipeshub_vetted_*` role |
+| `login_unscoped_role` | `pipeshub_backup`, `pipeshub_import`, a `pipeshub_vetted_*` role, or `pipeshub_jobs` (accepted on the jobs variables only) |
 | `login_owns_definer` | The owner of a `SECURITY DEFINER` function |
 | `login_owns_rls_table` | The owner of a table with row security |
 
@@ -71,10 +71,10 @@ never an administrator or the migration login
 
 ### Seeing what a login reaches
 
-To see what a login reaches before a service starts on it, run the same check as that login. Its `problems` column is empty for a login the services accept:
+To see what a login reaches before a service starts on it, run the same check as that login, with `search_path` set to `pg_catalog, pg_temp` as the services set it. Its `problems` column is empty for a login the services accept. The one exception is `pipeshub_jobs`, which shows `login_unscoped_role pipeshub_jobs` and is accepted on the jobs variables only:
 
 ```bash
-psql "postgresql://pipeshub_query_login@<host>:5432/pipeshub" -f backend/db/lib/login_check.sql
+PGOPTIONS='-c search_path=pg_catalog,pg_temp' psql "postgresql://pipeshub_query_login@<host>:5432/pipeshub" -f backend/db/lib/login_check.sql
 ```
 
 `python -m db.doctor` reads the same query as the migration login, but it prints only the TLS and `io_method` facts. It never reports or refuses the migration login's own roles, because that login owns the tables by design. It prints a line such as:

@@ -121,7 +121,7 @@ Set `FRONTEND_PUBLIC_URL` to the address your users open before you buy, because
 
 A key you buy is part of a subscription. It lasts 30 days, and the install fetches a fresh one every day while the subscription runs. The License page's **Subscription** section shows the users, the billing period and the renewal date.
 
-- **Change seats** changes the number of users at once. Stripe charges or credits the difference for the rest of the period, and the new key is installed straight away. You can't go below the number of people already using a seat.
+- **Change seats** changes the number of users at once. Stripe charges or credits the difference for the rest of the period, and the new key is installed straight away. You can't go below the number of people already using a seat. A subscription that is set to cancel can't be lowered.
 - **Manage subscription** opens Stripe's billing portal, where you update the card, download invoices or cancel.
 - **Cancelling** takes effect at the end of the period you paid for. The License page then shows **Cancelled, ends on** that date. Payments are not refunded. Until that date you can undo it in the billing portal. After it, the last key runs its grace period, and **Buy** is back on the License page to start a new subscription.
 - **A failed payment** shows a message on the License page. Update the card in **Manage subscription** to keep the subscription.
@@ -174,15 +174,16 @@ Answers already given in a conversation stay in that conversation. New searches 
 
 ## More users than the key covers
 
-A key covers a number of users. People with an account count, including those invited who have not signed in yet. Removed people and service accounts do not count.
+A key covers a number of users, called seats. Everyone with an account holds a seat, including people who were invited and have not signed in yet, and people who were deactivated. Removed people and service accounts don't hold one.
 
-If the install goes over that number:
+**When all seats are in use, nobody new can be added.** Admins see a banner, and anyone they invite or restore is refused with the reason. People signing in for the first time through single sign-on are refused too. To add someone, use **Change seats** on the License page first, or remove a user. Deactivating a user does not free a seat. Trial keys (100 users) and development keys (10 users) work the same way.
 
-1. Admins see a banner with the user count and the date the 14 days end. New users can still be added for **14 days**.
-2. After 14 days, **no new users can be added**. Admins who invite someone, and people signing in for the first time, are told the license has no free seats.
-3. **Existing users keep working** the whole time.
+An install can still end up with more users than seats, for example when a subscription renews with fewer seats, or when a key for fewer users is installed. Then:
 
-Removing users, changing seats, or installing a key with more users ends this. A key with unlimited users never limits them.
+1. Admins see a banner with the user count and the date the paid features stop, **14 days** later.
+2. If the install is still over after 14 days, **permission sync and SAML single sign-on stop** until it is back within its seats. Company-wide connectors are then limited as described in [When a key ends](#when-a-key-ends).
+
+Removing users, adding seats, or installing a key with more users ends this. A key with unlimited users never limits them.
 
 ## What the license check sends
 

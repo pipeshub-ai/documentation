@@ -117,18 +117,19 @@ The Python and Node drivers do not agree, so the same URL can warn on one side a
 Some URLs cannot be classified with certainty, and they get a warning of their own:
 
 ```text
-PG_LISTEN_URL: cannot tell whether this connection uses TLS; give the URL a plain host, no service and one sslmode=require (or sslmode=disable for an in-network server)
+PG_LISTEN_URL: cannot tell whether this connection uses TLS; give the URL a plain host with no service and a single sslmode=require (or sslmode=disable for an in-network server), or set PG_ALLOW_PLAINTEXT=1 to accept the connection as it is
 ```
 
 Drivers read some URL forms differently, so these always warn, whatever `sslmode` says:
 
+- a control character anywhere in the URL, or a space at either end
 - a `service=` entry, or `PGSERVICE`
 - a `%` in the host part (an encoded password is fine) or in a query key
 - a second `@`
 - a query key given twice
 - a `#` fragment
 
-For the rest (`hostaddr` or `PGHOSTADDR`, or a URL the driver's parser rejects), an explicit `sslmode` in the URL or in `PGSSLMODE` decides. `require`, `verify-ca` and `verify-full` count as TLS, and `disable` is an opt-out. So adding one silences this warning.
+For the rest (`hostaddr` or `PGHOSTADDR`, or a URL the driver's parser rejects), an explicit `sslmode` in the URL or in `PGSSLMODE` decides. `require`, `verify-ca` and `verify-full` count as TLS, and `disable` is an opt-out. So adding one silences this warning. To accept a URL as it is, set `PG_ALLOW_PLAINTEXT=1`.
 
 ### Fixing a warning
 

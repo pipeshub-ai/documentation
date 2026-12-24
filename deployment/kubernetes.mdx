@@ -39,7 +39,7 @@ For EKS, use the repository's one-command script rather than the steps below. Se
 ## Install
 
 <Warning>
-**In this release, keep uploaded files in S3 or Azure Blob storage, not Local.** The chart sets the app's home directory to a temporary disk, and Local storage writes there, not to the data volume. Files stored with Local are lost whenever the app pod is replaced, including on every upgrade. Choose S3 or Azure Blob on the Storage step during onboarding, before anyone uploads a file. If you already have files in Local storage, [copy them out](#copy-local-storage-files) before you restart or upgrade.
+**In this release, keep uploaded files in Amazon S3, not Local.** The chart sets the app's home directory to a temporary disk, and Local storage writes there, not to the data volume. Files stored with Local are lost whenever the app pod is replaced, including on every upgrade. Choose S3 on the Storage step during onboarding, before anyone uploads a file. The setup page of 1.3.0 offers only Local and S3. If you already have files in Local storage, [copy them out](#copy-local-storage-files) before you restart or upgrade.
 </Warning>
 
 <Steps>
@@ -147,7 +147,7 @@ Create the admin account:
 kubectl port-forward -n pipeshub svc/pipeshub-ai 3001:3001
 ```
 
-Open `http://localhost:3001`, sign up, and choose S3 or Azure Blob on the Storage step (the app does not accept Local storage with more than one replica). Then add TLS for your host (`ingress.tls` or your ingress controller's annotations) and run the same command without the last flag:
+Open `http://localhost:3001`, sign up, and choose S3 on the Storage step (the app does not accept Local storage with more than one replica). Then add TLS for your host (`ingress.tls` or your ingress controller's annotations) and run the same command without the last flag:
 
 ```bash
 helm upgrade --install pipeshub-ai ./deployment/helm/pipeshub-ai \
@@ -405,7 +405,7 @@ Applying a setting with `helm upgrade` can replace the app pod, so [copy Local s
 
 - Set every password, `secretKey` and `qdrant.apiKey` to strong values.
 - Create the admin account before you expose the app.
-- Store files in S3 or Azure Blob, and test a restore.
+- Store files in S3, and test a restore.
 - Configure ingress and TLS.
 - Keep `podDisruptionBudget` on (the default; `values-local.yaml` turns it off) and enable `networkPolicy` only after you have set its rules for your cluster. The defaults allow ingress from a namespace labelled `name: ingress-nginx` and from pods in the same namespace, and allow TCP egress only to pods in the same namespace, so enabling it as is blocks external model APIs and connectors. Add what you need with `networkPolicy.extraEgress`, and test traffic in and out before you rely on it.
 - Test the upgrade in a non-production namespace first.

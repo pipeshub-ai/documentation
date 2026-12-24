@@ -55,21 +55,26 @@ For EKS, use the repository's one-command script rather than the steps below. Se
 
     ```bash
     (
+    set -euC
     umask 077
-    set -C
+    SECRET_KEY=$(openssl rand -hex 32)
+    MONGO_PASSWORD=$(openssl rand -hex 16)
+    REDIS_PASSWORD=$(openssl rand -hex 16)
+    NEO4J_PASSWORD=$(openssl rand -hex 16)
+    QDRANT_KEY=$(openssl rand -hex 32)
     cat > pipeshub-secrets.yaml <<EOF
-    secretKey: "$(openssl rand -hex 32)"
+    secretKey: "$SECRET_KEY"
     mongodb:
       auth:
-        rootPassword: "$(openssl rand -hex 16)"
+        rootPassword: "$MONGO_PASSWORD"
     redis:
       auth:
-        password: "$(openssl rand -hex 16)"
+        password: "$REDIS_PASSWORD"
     neo4j:
       auth:
-        password: "$(openssl rand -hex 16)"
+        password: "$NEO4J_PASSWORD"
     qdrant:
-      apiKey: "$(openssl rand -hex 32)"
+      apiKey: "$QDRANT_KEY"
     EOF
     )
     ```
@@ -97,6 +102,23 @@ For EKS, use the repository's one-command script rather than the steps below. Se
 </Steps>
 
 `APP_IMAGE=pipeshubai/pipeshub-ai:1.3.0 ./deployment/helm/local-setup-kind-cluster.sh` creates a kind cluster, loads the image and installs the chart in one go. It generates its own secrets. Running it again on an existing install upgrades it and replaces the app pod, so [copy Local storage files](#copy-local-storage-files) first.
+
+<Warning>
+**Running this script again can delete all your data.** If an earlier run was interrupted while Helm was working, the 1.3.0 script deletes the whole namespace without asking: every database and the encryption key. Check the state before each repeat run:
+
+```bash
+helm status pipeshub-ai -n pipeshub-local
+```
+
+- `deployed`, `failed` or `release: not found`: the script keeps your data.
+- `pending-install` or `uninstalling`: the script deletes the namespace. Run it only if there is nothing in it to keep.
+- `pending-upgrade` or `pending-rollback`: **do not run the script.** Find the last revision marked `deployed` and go back to it, then check the state again:
+
+```bash
+helm history pipeshub-ai -n pipeshub-local
+helm rollback pipeshub-ai <revision> -n pipeshub-local
+```
+</Warning>
 
 ## Cloud install
 

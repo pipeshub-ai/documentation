@@ -50,11 +50,18 @@ See the [Quickstart](/quickstart) for the full list of installer flags.
 Until the first account exists, **anyone who can reach PipesHub can create it and becomes the administrator**. Do not open port 3000 to the internet, and create your account before you put PipesHub on a public hostname.
 </Warning>
 
-On a remote server, reach PipesHub through an SSH tunnel. Run one of these on your own computer:
+On a remote server, reach PipesHub through an SSH tunnel. Run one of these on your own computer.
+
+Any server, including AWS and Azure VMs:
 
 ```bash
-ssh -L 3000:localhost:3000 user@your-server                               # any server, including AWS and Azure VMs
-gcloud compute ssh your-instance --zone=your-zone -- -L 3000:localhost:3000   # Google Cloud
+ssh -L 3000:localhost:3000 user@your-server
+```
+
+Google Cloud:
+
+```bash
+gcloud compute ssh your-instance --zone=your-zone -- -L 3000:localhost:3000
 ```
 
 Leave that session open, go to `http://localhost:3000`, and complete the [onboarding](/onboarding). If the installer chose another port (`APP_PORT` in `.env`), use it in place of the second `3000`.
@@ -174,7 +181,7 @@ Then apply it:
 | Caddy or Nginx on the server, or Cloudflare Tunnel | `1` |
 | AWS Application Load Balancer | `1` |
 | Google Cloud external Application Load Balancer (it adds two addresses) | `2` |
-| Azure Application Gateway, with a rewrite rule that sets `X-Forwarded-For` to `{var_add_x_forwarded_for_proxy}` (this removes the port it adds) | `1` |
+| Azure Application Gateway (v2, which rewrite rules need), with a rewrite rule that sets `X-Forwarded-For` to `{var_add_x_forwarded_for_proxy}` (this removes the port it adds) | `1` |
 
 Add 1 for each further proxy in the chain. For a CDN in front of Caddy, also list the CDN's address ranges in Caddy's [`trusted_proxies`](https://caddyserver.com/docs/caddyfile/options#trusted-proxies), or Caddy drops the visitor's address. Never set `TRUST_PROXY` to `true`.
 
@@ -204,12 +211,12 @@ See also [Upgrading to 1.0](/deployment/upgrade-to-1-0), [Backup and restore](/d
 
 Run these from the directory the installer prints when it finishes:
 
-```bash
-./install.sh --upgrade      # pull the latest images and recreate containers
-./install.sh --stop         # stop, keeping all data
-./install.sh --reconfigure  # re-run the wizard over the existing .env
-./install.sh --uninstall    # stop and delete all data (irreversible)
-```
+| Command | What it does |
+|---|---|
+| `./install.sh --upgrade` | Pulls the latest images and recreates the containers |
+| `./install.sh --stop` | Stops PipesHub and keeps all data |
+| `./install.sh --reconfigure` | Runs the wizard again over the existing `.env` |
+| `./install.sh --uninstall` | Stops PipesHub and **deletes all data** (irreversible) |
 
 `curl | bash` does not change your shell's directory, so the success banner prints the path to use.
 

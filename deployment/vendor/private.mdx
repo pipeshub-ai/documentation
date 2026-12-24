@@ -23,42 +23,40 @@ curl -fsSL https://get.pipeshub.com/install | bash
 
 ## Air-gapped installation
 
-On a host with no internet access, use the `full` deployment type. Its image tag, `latest`, has the embedding model built in; the `slim` image downloads the model on first use and cannot do that offline. The `full` type uses Kafka as its message broker.
+On a host with no internet access, use the `full` deployment type. Use an image tag without `-slim`, such as `1.3.0`: it has the embedding model built in. The slim images download the model on first use and cannot do that offline.
 
-**On a machine that does have access,** download the deployment files for a release and save the images:
+**On a machine that does have access,** download the deployment files for a release and save the images. Set `REF` to the release you want, and `TAG` to the same number without the `v`:
 
 ```bash
-REF=v1.0.0   # the release you want
+REF=v1.3.0
+TAG=1.3.0
 mkdir pipeshub && cd pipeshub
 curl -fsSLO https://raw.githubusercontent.com/pipeshub-ai/pipeshub-ai/$REF/deployment/docker-compose/docker-compose.yml
 curl -fsSLO https://raw.githubusercontent.com/pipeshub-ai/pipeshub-ai/$REF/deployment/docker-compose/install.sh
 chmod +x install.sh
 
-docker pull pipeshubai/pipeshub-ai:latest
-docker pull pipeshubai/pipeshub-sandbox:latest
+docker pull pipeshubai/pipeshub-ai:$TAG
+docker pull pipeshubai/pipeshub-sandbox:$TAG
 docker pull mongo:8.0.17
 docker pull redis:7.4-bookworm
 docker pull qdrant/qdrant:v1.15
 docker pull neo4j:5.26.0
-docker pull confluentinc/cp-zookeeper:7.9.0
-docker pull confluentinc/cp-kafka:7.9.0
 
 docker save -o pipeshub-images.tar \
-  pipeshubai/pipeshub-ai:latest pipeshubai/pipeshub-sandbox:latest \
-  mongo:8.0.17 redis:7.4-bookworm qdrant/qdrant:v1.15 neo4j:5.26.0 \
-  confluentinc/cp-zookeeper:7.9.0 confluentinc/cp-kafka:7.9.0
+  pipeshubai/pipeshub-ai:$TAG pipeshubai/pipeshub-sandbox:$TAG \
+  mongo:8.0.17 redis:7.4-bookworm qdrant/qdrant:v1.15 neo4j:5.26.0
 ```
 
-These image versions are the ones in the Compose file for that release; check `docker-compose.yml` if you use a different one. If you choose ArangoDB instead of Neo4j, save `arangodb:3.12.4`; for etcd as the key-value store, save `quay.io/coreos/etcd:v3.5.17`.
+These image versions are the ones in the Compose file for that release; check `docker-compose.yml` if you use a different one. If you choose ArangoDB instead of Neo4j, save `arangodb:3.12.4`; for etcd as the key-value store, save `quay.io/coreos/etcd:v3.5.17`; for Kafka instead of Redis Streams, save `confluentinc/cp-zookeeper:7.9.0` and `confluentinc/cp-kafka:7.9.0`.
 
-The sandbox image is only needed if agents should run code. To leave it out, install the `eval` type with the `latest` image (`PIPESHUB_DEPLOY_TYPE=eval ./install.sh --version latest --no-pull`). `eval` uses Redis instead of Kafka, so you can also skip the two Kafka images, but agents cannot run code.
+The sandbox image is only needed if agents should run code. To leave it out, install the `eval` type with the same image (`PIPESHUB_DEPLOY_TYPE=eval ./install.sh --version 1.3.0 --no-pull`).
 
 **On the air-gapped host,** copy the `pipeshub` directory and `pipeshub-images.tar` across, then load the images and install without pulling:
 
 ```bash
 docker load -i pipeshub-images.tar
 cd pipeshub
-PIPESHUB_DEPLOY_TYPE=full ./install.sh --version latest --no-pull
+PIPESHUB_DEPLOY_TYPE=full ./install.sh --version 1.3.0 --no-pull
 ```
 
 `--no-pull` tells the installer to use the images already present. `--version` must match the tag you saved; otherwise the installer looks for an image you do not have.
@@ -70,7 +68,7 @@ After the install, set `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1` in `.env`
 An air-gapped deployment cannot reach a hosted model provider, so configure local ones:
 
 - **Text generation:** [Ollama](/ai-models/llm/ollama) or [vLLM](/ai-models/llm/vllm) on your own hardware.
-- **Embeddings:** [Sentence Transformers](/ai-models/embedding/sentence-transformer), which run inside the PipesHub container. The `latest` image includes the default embedding model.
+- **Embeddings:** [Sentence Transformers](/ai-models/embedding/sentence-transformer), which run inside the PipesHub container. The images without `-slim` in their tag include the default embedding model.
 - **Speech to text:** [Whisper](/ai-models/stt/whisper), which runs locally.
 
 Download the weights for your text-generation models on a connected machine before you move them across.
@@ -85,11 +83,11 @@ If you terminate TLS with a certificate from an internal certificate authority, 
 
 ## Day-two operations
 
-```bash
-./install.sh --stop         # stop, keeping data
-./install.sh --upgrade      # recreate containers using the current images
-./install.sh --uninstall    # stop and delete all data
-```
+| Command | What it does |
+|---|---|
+| `./install.sh --stop` | Stops PipesHub and keeps the data |
+| `./install.sh --upgrade` | Recreates the containers using the current images |
+| `./install.sh --uninstall` | Stops PipesHub and **deletes all data** |
 
 On an air-gapped host, `--upgrade` will not find new images. Load the new images with `docker load` first, then run `./install.sh --upgrade --no-pull`. Before upgrading from 0.x, read [Upgrading to 1.0](/deployment/upgrade-to-1-0).
 

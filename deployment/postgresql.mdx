@@ -71,7 +71,13 @@ never an administrator or the migration login
 
 ### Seeing what a login reaches
 
-`python -m db.doctor` runs the same check as the migration login. It reports and never refuses, because the migration login owns the tables by design. It prints a line such as:
+To see what a login reaches before a service starts on it, run the same check as that login. Its `problems` column is empty for a login the services accept:
+
+```bash
+psql "postgresql://pipeshub_query_login@<host>:5432/pipeshub" -f backend/db/lib/login_check.sql
+```
+
+`python -m db.doctor` reads the same query as the migration login, but it prints only the TLS and `io_method` facts. It never reports or refuses the migration login's own roles, because that login owns the tables by design. It prints a line such as:
 
 ```text
 doctor: server TLS on (TLSv1.3), io_method worker
@@ -84,8 +90,8 @@ Each service logs the same facts when it starts, for example `database ready ser
 When a PostgreSQL URL may connect to a server that is not on the same machine without TLS, PipesHub logs it once per process. The line names the variable, never the URL. These URLs are checked:
 
 - `PG_CORE_URL`, `PG_JOBS_URL`, `PGVECTOR_DSN`, `PGVECTOR_JOBS_DSN` and `PG_LISTEN_URL` in the Python services;
-- `PG_MIGRATE_URL` and `PG_ADMIN_URL` in the database tools (`db.migrate`, `db.doctor`, `db.maintain`, `db.bootstrap_roles`);
-- the Node API's pools and its `LISTEN` connection.
+- `PG_MIGRATE_URL` in `db.migrate`, `db.doctor` and `db.maintain`, `PG_JOBS_URL` in `db.maintain`, and `PG_ADMIN_URL` in `db.bootstrap_roles`;
+- the Node API's pools and its `LISTEN` connection, and `PG_MIGRATE_URL` in the document-store move.
 
 `localhost`, `127.0.0.1`, `::1` and Unix-socket URLs never warn.
 
@@ -103,7 +109,7 @@ The Python and Node drivers do not agree, so the same URL can warn on one side a
 | No `sslmode`, `PGSSLMODE` set | `PGSSLMODE` applies | `PGSSLMODE` applies |
 | `sslmode=prefer` or `allow` | May fall back to plaintext. Warns | TLS required |
 | `sslmode=require`, `verify-ca`, `verify-full` | TLS | TLS |
-| `ssl=true` | Ignored | TLS |
+| `ssl=true` | Do not use it with the Python services: libpq reads it as `sslmode=require`, but asyncpg sends it to the server as a setting and keeps `prefer`. Use `sslmode` | TLS |
 | `sslmode=disable` | Plaintext, logged once at info | Plaintext, logged once at info |
 
 `sslrootcert=system` without an `sslmode` still warns. libpq reads it as `verify-full`, but asyncpg does not, so add `sslmode=verify-full` as well.
@@ -128,7 +134,7 @@ The Python and Node drivers do not agree, so the same URL can warn on one side a
 
 ## Managed PostgreSQL services
 
-Use your service's administrator only as `PG_ADMIN_URL` for `db.bootstrap_roles` and `db.migrate`'s first run. Never use it as a service login: every managed administrator holds `CREATEROLE` or belongs to the platform's administrator group, and is refused.
+Use your service's administrator only as `PG_ADMIN_URL` for `db.bootstrap_roles`, which creates the logins and, with `PG_BOOTSTRAP_EXTENSIONS`, the extensions. Never use it as a service login: every managed administrator holds `CREATEROLE` or belongs to the platform's administrator group, and is refused.
 
 <Warning>
 Azure Database for PostgreSQL 16 and later can give its administrator `BYPASSRLS`. An administrator that holds `BYPASSRLS` fails the migration catalog check, so `db.migrate` cannot yet run with it on those versions.

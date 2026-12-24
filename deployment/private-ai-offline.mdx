@@ -25,15 +25,19 @@ The fetch covers the embedding model the install will use when it is not one of 
 Where huggingface.co is reachable, run from the install directory:
 
 ```bash
-docker compose -p <project> run --rm --no-deps pipeshub-ai sh -c 'cd /app/python && python -m app.ai_mode.prefetch'
+docker compose -p <project> run --rm --no-deps --entrypoint /usr/local/bin/docker-entrypoint.sh \
+  -e HF_HUB_OFFLINE= -e TRANSFORMERS_OFFLINE= pipeshub-ai sh -c 'cd /app/python && python -m app.ai_mode.prefetch'
 ```
+
+The `--entrypoint` is needed because the service's own entrypoint starts the app whatever the command, and the empty `HF_HUB_OFFLINE` and `TRANSFORMERS_OFFLINE` let this one command reach the model hub.
 
 `<project>` is `COMPOSE_PROJECT_NAME` in `.env` (default `pipeshub-ai`). To add another embedding model, name it after the command, for example `python -m app.ai_mode.prefetch BAAI/bge-small-en-v1.5`.
 
 To list what is missing, without downloading anything:
 
 ```bash
-docker compose -p <project> run --rm --no-deps pipeshub-ai sh -c 'cd /app/python && python -m app.ai_mode.prefetch --check'
+docker compose -p <project> run --rm --no-deps --entrypoint /usr/local/bin/docker-entrypoint.sh \
+  pipeshub-ai sh -c 'cd /app/python && python -m app.ai_mode.prefetch --check'
 ```
 
 It exits with `1` and names each missing model. At run time, a missing model fails the part of PipesHub that needs it, with an `ai_mode.model_missing` log line that names the command.

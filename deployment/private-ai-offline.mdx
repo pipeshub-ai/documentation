@@ -15,7 +15,7 @@ A deployment held to a [Private AI mode](/ai-models/ai-modes) (`PIPESHUB_AI_MODE
 This is a setting of the whole install: it follows `PIPESHUB_AI_MODE`, which `install.sh --ai-mode` writes, not the mode an admin picks for a workspace, because every workspace shares the same model processes. An install without `PIPESHUB_AI_MODE` keeps downloading models on first use, as before.
 
 <Note>
-Private AI modes need a PipesHub release newer than v1.3.0. Until one is published, the published image has neither the modes nor the prefetch command on this page: install from a clone with `./install.sh --build --ai-mode <mode>`, and use the image that builds.
+Private AI modes need a PipesHub release newer than v1.3.0. Until one is published, the published image has neither the modes nor the prefetch command on this page: install from a clone with `./install.sh --build --ai-mode <mode>`, and use the image it builds, `pipeshubai/pipeshub-ai:local`. Wherever this page says `<tag>`, use `local`.
 </Note>
 
 ## What the installer does
@@ -71,11 +71,11 @@ It exits with `1` and names each missing model (`3` when the PDF layout models a
     ```
   </Step>
   <Step title="Install">
-    Run the installer with `--no-pull` and your `--ai-mode`. It checks the volume and downloads nothing. The download script, run again, only checks the chat model file against its pinned SHA-256.
+    Run the installer with `--no-pull`, your `--ai-mode` and the tag of the image you loaded, for example `./install.sh --version local --no-pull --ai-mode cpu` for an image built from a clone. Without `--version`, it looks for the published image. Leave out `--build`, which needs the internet. It checks the volume and downloads nothing. The download script, run again, only checks the chat model file against its pinned SHA-256.
   </Step>
 </Steps>
 
-Load the images first as in [Air-gapped installation](/deployment/vendor/private#air-gapped-installation). CPU mode also needs the llama.cpp image that `docker-compose.yml` pins by digest for the `local-llm` service.
+Load the images first as in [Air-gapped installation](/deployment/vendor/private#air-gapped-installation). For an image built from a clone, save `pipeshubai/pipeshub-ai:local` and `pipeshubai/pipeshub-sandbox:local` instead of `latest`, and take the deployment files from the same clone. CPU mode also needs the llama.cpp image that `docker-compose.yml` pins by digest for the `local-llm` service.
 
 <Note>
 `local-llm` (and the model server's `llama-cpu` and `llama-gpu`) names its image by digest, and on Docker's classic image store `docker load` restores an image's tags but not the digest it was pulled by, so Compose would try to pull it. Use Docker's containerd image store on both hosts, save the image under a tag, and after `docker load` check that `docker image inspect <image>@sha256:<digest>` finds it.

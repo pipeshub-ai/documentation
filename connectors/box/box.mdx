@@ -110,11 +110,17 @@ This guide will walk you through the process of creating a Box application and c
 2. Enable the following scopes that PipesHub needs:
    - **Content Actions:**
      - Read all files and folders stored in Box
-     - Write all files and folders stored in Box
+     - Write all files and folders stored in Box (Box requires it to download file content)
    - **Administrative Actions:**
-     - Manage users
-     - Manage groups
-     - Manage enterprise properties
+     - Manage users (to list your Box users)
+     - Manage groups (to list groups and who is in them)
+     - Manage enterprise properties (to read Box's admin event stream, which is how PipesHub finds changes)
+
+<Note>
+  PipesHub only reads from Box. It never creates, changes, moves or deletes a file, folder, collaboration, shared link, comment or metadata, and it registers no webhooks. Box ties downloading file content to **Write all files and folders stored in Box**, so the scope is needed, but PipesHub uses it only to download.
+
+  Box offers no read-only version of that scope or of the three administrative scopes. PipesHub uses the administrative ones only to list users, groups and group members and to read the event stream. The connector's Box client refuses every request that is not a read before it is sent (sign-in is the one exception); a refused request is logged and fails the sync. An automated test in the PipesHub repository also fails if the connector's code calls anything in Box other than these reads.
+</Note>
 
 <img
     src="/images/connectors/box/b5.png"

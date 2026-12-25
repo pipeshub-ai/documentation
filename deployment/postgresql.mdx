@@ -1,0 +1,182 @@
+---
+title: "PostgreSQL logins and TLS"
+description: "Which database logins the PipesHub services accept, why some are refused, and how TLS is checked on every PostgreSQL URL"
+icon: "database"
+---
+
+This page applies when PipesHub keeps its data in PostgreSQL. That is opt-in: the bundled Docker Compose PostgreSQL overlays, or your own server. It covers two checks the services run when they start:
+
+- the **login check**, which refuses to start on a database login that can read around row security;
+- the **TLS check**, which warns about a URL that may connect to the server without TLS.
+
+## The logins PipesHub uses
+
+`python -m db.bootstrap_roles` creates one login per service, and the bundled Compose files and the installer already use them:
+
+| Login | Used for |
+|---|---|
+| `pipeshub_<service>_login` (`node`, `connectors`, `indexing`, `query`, `kv`) | A service's own connections: `PG_CORE_URL` (Compose hands each service its `PG_CORE_<SERVICE>_URL` under that name) and `PGVECTOR_DSN` |
+| `pipeshub_jobs` | Background jobs: `PG_JOBS_URL` and `PGVECTOR_JOBS_DSN` |
+| `pipeshub_migrate` | Schema migrations only (`PG_MIGRATE_URL`). It owns the tables, so it is never a service login |
+
+An administrator login (`postgres`, or your managed service's admin user) is needed only once, as `PG_ADMIN_URL`, to run `db.bootstrap_roles`.
+
+## The start-up login check
+
+Each transaction switches the connection to the service's role, so row security applies to every statement. That switch is not a boundary: any statement can run `RESET ROLE` and go back to the login it connected as, or `SET ROLE` to any other role the login is a member of. So the Python services check the main login (`PG_CORE_URL`, or `PGVECTOR_DSN` for the vector store) and the jobs login (`PG_JOBS_URL`, or `PGVECTOR_JOBS_DSN`) when they start. When `PG_RESERVED_DATABASE` is set, they also check the main login on that database, because each database has its own tables and functions.
+
+A service refuses to start when its login can reach any of these roles, directly or through other roles. Membership counts whether or not it was granted with `INHERIT` or `SET`:
+
+- a superuser, or a role with `BYPASSRLS`, `REPLICATION` or `CREATEROLE`;
+- a managed service's administrator group: `rds_superuser` (Amazon RDS and Aurora), `cloudsqlsuperuser` (Cloud SQL), `alloydbsuperuser` (AlloyDB), `azure_pg_admin` (Azure Database for PostgreSQL);
+- `pg_read_all_data` or `pg_write_all_data`;
+- the server-file roles: `pg_read_server_files`, `pg_write_server_files`, `pg_execute_server_program`;
+- a role whose row-security policies cover every row: `pipeshub_backup`, `pipeshub_import`, `pipeshub_vetted_*`, and `pipeshub_jobs` for every login except the jobs login;
+- an owner of a `SECURITY DEFINER` function;
+- an owner of a table with row security, for example `pipeshub_owner`, which `pipeshub_migrate` belongs to.
+
+<Warning>
+No setting turns this refusal off, and `PG_STRICT=false` does not soften it. Fix the login instead.
+</Warning>
+
+### The error
+
+The error names the pool, the service, the variables to check and each role that is the problem. It never prints the URL:
+
+```text
+the main database login of service query (PG_CORE_URL or PGVECTOR_DSN) reaches roles that can read around row security:
+login_superuser postgres. Connect with a login made by python -m db.bootstrap_roles (pipeshub_<service>_login, pipeshub_jobs),
+never an administrator or the migration login
+```
+
+| Key | The login reaches |
+|---|---|
+| `login_superuser` | A superuser (reported alone: a superuser is a member of every role) |
+| `login_bypassrls` | A role with `BYPASSRLS` |
+| `login_replication` | A role with `REPLICATION` |
+| `login_createrole` | A role with `CREATEROLE`, as most managed administrators have |
+| `login_admin_member` | A managed service's administrator group |
+| `login_reads_all` | `pg_read_all_data` |
+| `login_writes_all` | `pg_write_all_data` |
+| `login_server_files` | A server-file role |
+| `login_unscoped_role` | `pipeshub_backup`, `pipeshub_import`, a `pipeshub_vetted_*` role, or `pipeshub_jobs` (accepted on the jobs variables only) |
+| `login_owns_definer` | The owner of a `SECURITY DEFINER` function |
+| `login_owns_rls_table` | The owner of a table with row security |
+
+### Fixing it
+
+1. Run `python -m db.bootstrap_roles` with `PG_ADMIN_URL` set to an administrator login, if you have not already done so. Set a password for each login it will create first: `PG_MIGRATE_PASSWORD`, `PG_JOBS_PASSWORD`, `PG_BACKUP_PASSWORD`, and `PG_<SERVICE>_PASSWORD` for each service (`PG_NODE_PASSWORD`, `PG_CONNECTORS_PASSWORD`, `PG_INDEXING_PASSWORD`, `PG_QUERY_PASSWORD`, `PG_KV_PASSWORD`). If one is missing, it creates nothing and exits with status 2. It never changes a login that already exists, its password included. If these logins authenticate by peer, trust or certificate instead, set `PG_BOOTSTRAP_ALLOW_NO_PASSWORD=1`.
+2. Point the variable named in the error at `pipeshub_<service>_login`, or at `pipeshub_jobs` for the jobs variables. The URL carries that login's current credential:
+   - a login this run created: the password you set as `PG_<SERVICE>_PASSWORD` or `PG_JOBS_PASSWORD`;
+   - a login that already existed: its existing password, because the run never changes it and a new value in `PG_<SERVICE>_PASSWORD` or `PG_JOBS_PASSWORD` does not match;
+   - a login created with `PG_BOOTSTRAP_ALLOW_NO_PASSWORD=1`: no password, and whatever your peer, trust or certificate authentication needs instead.
+3. If the error names a role you granted to that login yourself, revoke it: `REVOKE <role> FROM pipeshub_<service>_login;`.
+
+### Seeing what a login reaches
+
+To see what a login reaches before a service starts on it, run the same check as that login, with `search_path` set to `pg_catalog, pg_temp` as the services set it. Its `problems` column is empty for a login the services accept. The one exception is `pipeshub_jobs`, which shows `login_unscoped_role pipeshub_jobs` and is accepted on the jobs variables only:
+
+```bash
+PGOPTIONS='-c search_path=pg_catalog,pg_temp' psql "postgresql://pipeshub_query_login@<host>:5432/pipeshub" -f backend/db/lib/login_check.sql
+```
+
+`python -m db.doctor` reads the same query as the migration login, but it prints only the TLS and `io_method` facts. It never reports or refuses the migration login's own roles, because that login owns the tables by design. It prints a line such as:
+
+```text
+doctor: server TLS on (TLSv1.3), io_method worker
+```
+
+Each service logs the same facts when it starts, for example `database ready service=query … server_tls=on(TLSv1.3) io_method=worker …`. Behind a connection pooler, `server_tls` describes the pooler's own connection to PostgreSQL, not the service's connection to the pooler. `io_method` is empty before PostgreSQL 18.
+
+## TLS warnings
+
+When a PostgreSQL URL may connect to a server that is not on the same machine without TLS, PipesHub logs it once per process. The line names the variable, never the URL. These URLs are checked:
+
+- `PG_CORE_URL`, `PG_JOBS_URL`, `PGVECTOR_DSN`, `PGVECTOR_JOBS_DSN` and `PG_LISTEN_URL` in the Python services;
+- `PG_MIGRATE_URL` in `db.migrate`, `db.doctor` and `db.maintain`, `PG_JOBS_URL` in `db.maintain`, and `PG_ADMIN_URL` in `db.bootstrap_roles`;
+- the Node API's pools and its `LISTEN` connection, and `PG_MIGRATE_URL` in the document-store move.
+
+`localhost`, `127.0.0.1`, `::1` and Unix-socket URLs never warn about plaintext.
+
+<Note>
+A later release will refuse the URLs that warn today. Fix them now, with one of the options below.
+</Note>
+
+### How each driver reads `sslmode`
+
+The Python and Node drivers do not agree, so the same URL can warn on one side and not the other:
+
+| URL | Python (libpq, asyncpg) | Node (node-pg) |
+|---|---|---|
+| No `sslmode`, `PGSSLMODE` unset | `prefer`: TLS if the server offers it, otherwise plaintext. Warns | Plaintext. Warns |
+| No `sslmode`, `PGSSLMODE` set | `PGSSLMODE` applies | `PGSSLMODE` applies |
+| `sslmode=prefer` or `allow` | May fall back to plaintext. Warns | TLS required |
+| `sslmode=require`, `verify-ca`, `verify-full` | TLS | TLS |
+| `ssl=true` | Do not use it with the Python services: libpq reads it as `sslmode=require`, but asyncpg sends it to the server as a setting and keeps `prefer`. Use `sslmode` | TLS |
+| `sslmode=disable` | Plaintext, logged once at info | Plaintext, logged once at info |
+
+node-pg checks the server's certificate and host name for `prefer`, `require`, `verify-ca` and `verify-full` alike, so on Node `require` already needs a CA it trusts.
+
+Do not use `sslrootcert=system` (or, for the Python services, `PGSSLROOTCERT=system`). libpq (the db tools) reads it as the system's CA store and `verify-full`, but asyncpg and node-pg read it as a file named `system`, and the services cannot verify the server. The services warn about it on any host and whatever `sslmode` says, and `PG_ALLOW_PLAINTEXT=1` does not silence that warning. Name a CA file instead, as below:
+
+```text
+PG_CORE_URL: sslrootcert=system is read only by libpq; asyncpg and node-pg read it as a file named system and cannot verify the server. Set sslrootcert to a CA file path (for a public CA, the image's bundle /etc/ssl/certs/ca-certificates.crt)
+```
+
+Some URLs cannot be classified with certainty, and they get a warning of their own:
+
+```text
+PG_LISTEN_URL: cannot tell whether this connection uses TLS; give the URL a plain host with no service and a single sslmode=require (or sslmode=disable for an in-network server), or set PG_ALLOW_PLAINTEXT=1 to accept the connection as it is
+```
+
+Drivers read some URL forms differently, so these always warn, whatever `sslmode` says:
+
+- a control character anywhere in the URL, or whitespace (a byte order mark included) at either end
+- a `service=` entry, or `PGSERVICE`
+- a `%` in the host part (an encoded password is fine) or in a query key
+- a second `@`
+- a query key given twice
+- a `#` fragment
+
+To clear one of these, fix the URL itself: remove the control characters and the whitespace at either end (often a newline or space copied into an env file or a secret), drop the `service=` entry or unset `PGSERVICE`, and give the URL a plain host and a single `sslmode`.
+
+For the rest (`hostaddr` or `PGHOSTADDR`, or a URL the driver's parser rejects), an explicit `sslmode` in the URL or in `PGSSLMODE` decides. `require`, `verify-ca` and `verify-full` count as TLS, and `disable` is an opt-out. So setting one silences this warning. `PG_ALLOW_PLAINTEXT=1` silences it too, but it only changes the warning: the URL reaches the driver as it is, so a URL the driver rejects still fails to connect. Correct such a URL first, for example a query key with no `=`.
+
+### Fixing a warning
+
+Each fix below sets a key in the URL's query. If the URL has no query yet, start it with `?`. If it already has one (for example `?application_name=query`), join with `&`. A second `?` would become part of the value before it. Replace any `sslmode` or `sslrootcert` that is already there rather than adding another: a key given twice always warns.
+
+<Tabs>
+  <Tab title="Use TLS">
+    Set `sslmode=verify-full` and `sslrootcert=<CA file>`, once each. `sslrootcert` names a PEM file that the process can read inside its container. Give it even when the server's certificate comes from a public CA:
+
+    - a private CA: its certificate, mounted into the container;
+    - a public CA: the image's CA bundle, `/etc/ssl/certs/ca-certificates.crt` in the PipesHub images, or the bundle your provider publishes.
+
+    ```text
+    postgresql://pipeshub_query_login:…@db.example.com:5432/pipeshub?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt
+    ```
+
+    Put `sslrootcert` in the URL: it is the one setting every runtime reads. Without it, they look for a CA in different places:
+
+    | CA setting | Python services (asyncpg) and db tools (libpq) | Node API (node-pg) |
+    |---|---|---|
+    | `sslrootcert=<file>` in the URL | That file | That file, in place of Node's own CA list |
+    | No `sslrootcert` | `PGSSLROOTCERT`, then `~/.postgresql/root.crt`. With neither, `verify-full` fails to start: the system's CA store is never read | Node's built-in list of public CAs. `PGSSLROOTCERT` is not read |
+    | `sslrootcert=system` | libpq: the system's CA store. asyncpg: a file named `system`, so it fails to start | A file named `system`, so it fails to start |
+  </Tab>
+  <Tab title="Plaintext on a private network">
+    Set `sslmode=disable`, once, on a URL that only travels over a private network you control. It is your explicit choice, so it is logged once at info instead of warned. The bundled Docker Compose PostgreSQL overlays already set it on their in-network URLs.
+  </Tab>
+  <Tab title="Allow plaintext for a process">
+    Set `PG_ALLOW_PLAINTEXT=1` (or `true`, `yes`) to accept plaintext for every PostgreSQL connection of a process: its plaintext warnings become one info line, and only the `sslrootcert=system` warning stays. It changes no URL, so each connection still uses its own `sslmode`, and a URL the driver rejects still fails. Prefer `sslmode=disable` on the URLs that need it, so a new URL is still checked.
+  </Tab>
+</Tabs>
+
+## Managed PostgreSQL services
+
+Use your service's administrator only as `PG_ADMIN_URL` for `db.bootstrap_roles`, which creates the logins and, with `PG_BOOTSTRAP_EXTENSIONS`, the extensions. Never use it as a service login: every managed administrator holds `CREATEROLE` or belongs to the platform's administrator group, and is refused.
+
+<Warning>
+Azure Database for PostgreSQL 16 and later can give its administrator `BYPASSRLS`. An administrator that holds `BYPASSRLS` fails the migration catalog check, so `db.migrate` cannot yet run with it on those versions.
+</Warning>

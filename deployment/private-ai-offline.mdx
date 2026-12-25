@@ -55,10 +55,10 @@ It exits with `1` and names each missing model. At run time, a missing model fai
     ```
   </Step>
   <Step title="Download the chat model">
-    For CPU mode or a model server, also download the chat model file on the connected machine with `deployment/docker-compose/scripts/local-ai-model.sh <folder>` (it needs `HF_TOKEN`, see [Private AI on CPU](/deployment/private-ai-cpu#before-you-install)).
+    For CPU mode or a model server, also download the chat model file on the connected machine with `deployment/docker-compose/scripts/local-ai-model.sh <folder>`. That is the CPU model. For a `gpu_small` or `gpu_large` model server, name the 26B file: `deployment/docker-compose/scripts/local-ai-model.sh <folder> gemma-4-26B_q4_0-it.gguf`. Both need `HF_TOKEN`, see [Private AI on CPU](/deployment/private-ai-cpu#before-you-install).
   </Step>
   <Step title="Copy them across">
-    Copy the `hf` folder into the `<project>_pipeshub_hf_cache` volume on the air-gapped host, and the chat model file into `LOCAL_LLM_MODELS_DIR`. With the image already loaded:
+    Copy the `hf` folder into the `<project>_pipeshub_hf_cache` volume on the air-gapped host, and the chat model file into `LOCAL_LLM_MODELS_DIR`. For a [model server](/deployment/private-ai-model-server), copy the chat model file to the model machine instead, into its `--models-dir` (default `deployment/model-server/models`), and load the llama.cpp image its `docker-compose.yml` pins. With the image already loaded:
 
     ```bash
     docker volume create <project>_pipeshub_hf_cache

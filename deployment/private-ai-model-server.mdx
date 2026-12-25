@@ -63,6 +63,8 @@ Copy the key file to the PipesHub host over a private channel, for example with 
 ./install.sh --ai-mode cpu --model-url http://<private ip>:8080/v1 --model-key-file /path/to/api-key
 ```
 
+This URL is plain HTTP: the key and the conversations cross the private network unencrypted. To encrypt them, set up [TLS](#tls) first and use its `https://` URL here.
+
 Use the same mode on both machines. The installer:
 
 - refuses a URL whose host is not private: an address, or a name that resolves to one. It also refuses a URL with a user name or password, a backslash or percent-encoding, and an IPv4 address not written as four plain decimal numbers. It checks this before it writes anything;
@@ -79,14 +81,15 @@ Then add the model in **Workspace settings** → **AI models** as an **OpenAI AP
 
 ## Firewall
 
-Allow the model port from the PipesHub host's address only, for example with `ufw`:
+Only the PipesHub host should reach the model port. On Linux, Docker publishes the port through its own rules, ahead of `ufw` and `firewalld`, so a `ufw deny` does not block it. The bind address limits which interface listens, not who connects: any host on that private network can reach it. Add the rule to Docker's `DOCKER-USER` chain, which Docker checks before its own rules (with the iptables backend, Docker's default):
 
 ```bash
-sudo ufw allow from <PipesHub host ip> to any port 8080 proto tcp
-sudo ufw deny 8080/tcp
+# Drops new connections to the model port from any address but the PipesHub host's; use your --port for 8080.
+sudo iptables -I DOCKER-USER -p tcp -m conntrack --ctorigdstport 8080 --ctdir ORIGINAL \
+  ! -s <PipesHub host ip> -j DROP
 ```
 
-Docker publishes ports through its own `iptables` rules, ahead of `ufw`'s. The bind address already limits the port to the private interface. On a cloud VM, also restrict the port in its security group to the PipesHub host.
+`--ctorigdstport` matches the published port (Docker has rewritten the destination by then), and `--ctdir ORIGINAL` leaves the server's replies alone. The rule is lost on reboot: save it with your distribution's tool, for example `sudo netfilter-persistent save` on Debian and Ubuntu. With Docker's nftables firewall backend, which has no `DOCKER-USER` chain, enforce the rule in front of the machine instead: a network firewall, or the security group of a cloud VM. On a cloud VM, restrict the port to the PipesHub host in its security group in any case. The API key still protects every request. See Docker's [packet filtering and firewalls](https://docs.docker.com/engine/network/packet-filtering-firewalls/).
 
 ## Rotate the key
 
@@ -100,8 +103,27 @@ Chat and indexing calls fail with `401` between the two steps.
 The server speaks plain HTTP on the private network. To encrypt that traffic:
 
 1. Put a reverse proxy on the model machine (Caddy or Nginx, for example) that terminates TLS with a certificate from your internal certificate authority, listens on the private address, and forwards to the server on `127.0.0.1`.
-2. Bind the server to loopback behind the proxy by editing `ports` in the model server's `docker-compose.yml`.
-3. Use `https://<private ip or private name>:<port>/v1` as `--model-url`, and add your certificate authority to the PipesHub host's trust store.
+2. Bind the server to loopback behind the proxy: in the model server's `docker-compose.yml`, change `ports` to `"127.0.0.1:${PORT:-8080}:8080"`. Then run `./install-model-server.sh --mode <mode>` again in `deployment/model-server`: it recreates the server on the new port and waits for its health check on `127.0.0.1`.
+3. From the PipesHub host, check that the proxy reaches the server: `curl --cacert /path/to/internal-ca.pem https://<private ip or private name>:<port>/health` answers `{"status":"ok"}`.
+4. The app calls the model from inside the `pipeshub-ai` container, which does not see the host's trust store. Give it a CA bundle that holds the usual public roots and your certificate authority, and point `SSL_CERT_FILE` at it. The bundle replaces the app's built-in roots, so without the public roots, calls to cloud providers stop verifying. On the PipesHub host, in `deployment/docker-compose` (or `./pipeshub` with the one-command installer):
+
+```bash
+# The host's public roots: /etc/ssl/certs/ca-certificates.crt on Debian and Ubuntu,
+# /etc/pki/tls/certs/ca-bundle.crt on RHEL and its relatives.
+cat /etc/ssl/certs/ca-certificates.crt /path/to/internal-ca.pem > ca-bundle.pem
+cat > ca.override.yml <<'EOF'
+services:
+  pipeshub-ai:
+    volumes:
+      - ./ca-bundle.pem:/etc/pipeshub/ca-bundle.pem:ro
+    environment:
+      - SSL_CERT_FILE=/etc/pipeshub/ca-bundle.pem
+EOF
+PIPESHUB_COMPOSE_OVERRIDES="$PWD/ca.override.yml" ./install.sh --ai-mode <mode> \
+  --model-url https://<private ip or private name>:<port>/v1 --model-key-file /path/to/api-key
+```
+
+The installer saves the override in `.env`, so later runs keep it. Rebuild `ca-bundle.pem` when your certificate authority or the host's roots change. Keep certificate verification on: fix the bundle rather than switch back to `http://`. In **AI models**, set the model's **Endpoint URL** to the same `https://` URL.
 
 The proxy's address must still be private: the rule is the same for HTTPS.
 

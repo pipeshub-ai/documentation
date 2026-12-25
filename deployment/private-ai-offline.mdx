@@ -14,6 +14,10 @@ A deployment held to a [Private AI mode](/ai-models/ai-modes) (`PIPESHUB_AI_MODE
 
 This is a setting of the whole install: it follows `PIPESHUB_AI_MODE`, which `install.sh --ai-mode` writes, not the mode an admin picks for a workspace, because every workspace shares the same model processes. An install without `PIPESHUB_AI_MODE` keeps downloading models on first use, as before.
 
+<Note>
+Private AI modes need a PipesHub release newer than v1.3.0. Until one is published, the published image has neither the modes nor the prefetch command on this page: install from a clone with `./install.sh --build --ai-mode <mode>`, and use the image that builds.
+</Note>
+
 ## What the installer does
 
 `install.sh --ai-mode <mode>` fetches the models into the model volume before it starts the stack (with `--model-url` too). A re-run whose volume already holds them downloads nothing. If the fetch fails, the install stops before anything starts and prints the command to run.
@@ -79,7 +83,7 @@ Load the images first as in [Air-gapped installation](/deployment/vendor/private
 
 ## OCR models
 
-The OCR models for scanned PDFs are pinned by SHA-256 and built into the image, so a host that runs the published image needs nothing more. If you build an image without them, fetch them on a connected machine with `python -m app.modules.ocr.models fetch <folder>` (from `backend/python` in a clone, or `/app/python` in the image), copy the folder, and point `OCR_MODEL_DIR` at it. The optional OCRia-nano-1 engine is prepared on a connected machine and copied over: see [Scanned PDFs and OCR](/scanned-pdfs#optional-ocria-nano-1).
+The OCR models for scanned PDFs are pinned by SHA-256 and built into the image, so a host that runs the published image needs nothing more. If you build an image without them, fetch them on a connected machine with `python -m app.modules.ocr.models fetch <folder>`, run from `backend/python` in a clone (or `/app/python` in the image), copy the folder, and point `OCR_MODEL_DIR` at it. The optional OCRia-nano-1 engine also needs a runtime from npm, so prepare it on a connected machine: see [Scanned PDFs and OCR](/scanned-pdfs#optional-ocria-nano-1).
 
 ## Related
 

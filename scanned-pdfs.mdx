@@ -112,7 +112,22 @@ To enable it, run this in the PipesHub container. It installs the engine's runti
 cd /app/python && python -m app.modules.ocr.ocria enable --accept-license
 ```
 
-The command installs the engine's runtime with `npm`, so it needs a connection even with `--from <folder>`, which only takes the weights from a folder. For an air-gapped host, run it on a connected machine with the same PipesHub image, then copy that machine's OCRia folder (`/data/pipeshub/ocr/ocria` in the `<project>_pipeshub_data` volume, or `OCR_OCRIA_DIR` if you set it) to the same place on the air-gapped host, owned by the container's app user (UID 1000). It holds the runtime, the weights and the licence acceptance. Then set `OCR_OCRIA_ENABLED=true` (through a Compose override, as above) and recreate the containers. The engine is used only while that is set and the licence acceptance, the runtime and the weights are all present; otherwise the default engines read the pages.
+That command needs a route to the npm registry for the runtime, and to the model hub for the weights. `--from <folder>` takes only the weights from a folder; the runtime is still installed from npm. So for an air-gapped host, prepare both on a connected machine with the same PipesHub image and the same CPU architecture:
+
+```bash
+mkdir ocria
+docker run --rm -e OCR_OCRIA_DIR=/ocria -v "$PWD/ocria:/ocria" --entrypoint sh <PipesHub image> \
+  -c 'cd /app/python && python -m app.modules.ocr.ocria enable --accept-license'
+```
+
+Copy the `ocria` folder to the air-gapped host. Once PipesHub is installed there, copy it into the data volume, where the engine is read from (`/data/pipeshub/ocr/ocria`). `<project>` is `COMPOSE_PROJECT_NAME` in `.env` (default `pipeshub-ai`):
+
+```bash
+docker run --rm -v <project>_pipeshub_data:/data/pipeshub -v "$PWD/ocria:/src" --entrypoint sh <PipesHub image> \
+  -c 'mkdir -p /data/pipeshub/ocr/ocria && cp -a /src/. /data/pipeshub/ocr/ocria/ && chown -R 1000:1000 /data/pipeshub/ocr'
+```
+
+On either kind of host, then set `OCR_OCRIA_ENABLED=true` (through a Compose override, as above) and recreate the containers. The engine is used only while that is set and the licence acceptance, the runtime and the weights are all present; otherwise the default engines read the pages.
 
 ## Related
 

@@ -34,7 +34,7 @@ Expect answers in tens of seconds, not the few seconds a hosted model or a GPU m
 Private AI modes need a PipesHub release newer than v1.3.0. Until one is published, install from a clone of the [repository](https://github.com/pipeshub-ai/pipeshub-ai) and add `--build`, so the app image is built from that clone: `./install.sh --build --ai-mode cpu`. The one-command installer and the published image do not have the modes yet.
 </Note>
 
-- **Accept the Gemma terms.** The model's repository on Hugging Face asks each account to accept them. Accept them on the [model page](https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf), create a read token, and export it for the installer: `export HF_TOKEN=<your token>`. `sudo` drops it from the environment, so with sudo keep it: `sudo --preserve-env=HF_TOKEN ./install.sh --ai-mode cpu` (or `curl ... | sudo --preserve-env=HF_TOKEN bash -s -- --ai-mode cpu`).
+- **Accept the Gemma terms.** The model's repository on Hugging Face asks each account to accept them. Accept them on the [model page](https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf), create a read token, and export it for the installer: `export HF_TOKEN=<your token>`. `sudo` drops it from the environment, so with sudo keep it: `sudo --preserve-env=HF_TOKEN ./install.sh --build --ai-mode cpu` (or `curl ... | sudo --preserve-env=HF_TOKEN bash -s -- --ai-mode cpu`).
 - **Run it with sudo, or as an account with a group of its own.** The installer writes a key that only the app and the model server may read. Without sudo, the key's group must be one only you are in, or set `LOCAL_LLM_GID` to such a group. The installer stops and says so otherwise.
 
 ## Install
@@ -48,8 +48,10 @@ curl -fsSL https://get.pipeshub.com/install | bash -s -- --ai-mode cpu
 Or from a clone of the [repository](https://github.com/pipeshub-ai/pipeshub-ai):
 
 ```bash
-./install.sh --ai-mode cpu
+./install.sh --build --ai-mode cpu
 ```
+
+`--build` builds the app image from the clone, and later runs keep building it (`IMAGE_SOURCE=local` in `.env`).
 
 The installer runs as usual, and also:
 
@@ -60,7 +62,7 @@ The installer runs as usual, and also:
 5. On a new install, sets the CPU embedder: int8 weights on OpenVINO, a 384-token window, and the reranker's threads.
 6. Starts the stack with the `local-ai` profile.
 
-With `--print-env-only`, the installer writes `.env` and prints the command that downloads the model, with the models folder and the model file filled in. Run it before you start the stack. The helper is `scripts/local-ai-model.sh` in the install directory: `deployment/docker-compose/scripts/local-ai-model.sh` in a clone, `./pipeshub/scripts/local-ai-model.sh` with the one-command installer.
+With `--print-env-only`, the installer writes `.env` and starts nothing. It prints the command that downloads the chat model, with the models folder and the model file filled in, and the command that fetches the embedding, reranking and layout models into the model volume (`… python -m app.ai_mode.prefetch`). Run both before you start the stack. The fetch runs in the app image, so on an install that builds its image (`--build`), build it first: the simplest way is to run the installer without `--print-env-only`, which builds the image, fetches the models and starts the stack in that order. The helper is `scripts/local-ai-model.sh` in the install directory: `deployment/docker-compose/scripts/local-ai-model.sh` in a clone, `./pipeshub/scripts/local-ai-model.sh` with the one-command installer.
 
 ## Add the chat model
 

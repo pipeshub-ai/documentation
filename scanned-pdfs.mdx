@@ -112,7 +112,7 @@ To enable it, run this in the PipesHub container. It installs the engine's runti
 cd /app/python && python -m app.modules.ocr.ocria enable --accept-license
 ```
 
-On an air-gapped host, add `--from <folder>` to install the weights from a folder copied from a connected machine. Then set `OCR_OCRIA_ENABLED=true` (through a Compose override, as above) and recreate the containers. The engine is used only while that is set and the licence acceptance, the runtime and the weights are all present; otherwise the default engines read the pages.
+The command installs the engine's runtime with `npm`, so it needs a connection even with `--from <folder>`, which only takes the weights from a folder. For an air-gapped host, run it on a connected machine with the same PipesHub image, then copy that machine's OCRia folder (`/data/pipeshub/ocr/ocria` in the `<project>_pipeshub_data` volume, or `OCR_OCRIA_DIR` if you set it) to the same place on the air-gapped host, owned by the container's app user (UID 1000). It holds the runtime, the weights and the licence acceptance. Then set `OCR_OCRIA_ENABLED=true` (through a Compose override, as above) and recreate the containers. The engine is used only while that is set and the licence acceptance, the runtime and the weights are all present; otherwise the default engines read the pages.
 
 ## Related
 

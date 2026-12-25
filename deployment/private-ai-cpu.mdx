@@ -34,21 +34,24 @@ Expect answers in tens of seconds, not the few seconds a hosted model or a GPU m
 Private AI modes need a PipesHub release newer than v1.3.0. Until one is published, install from a clone of the [repository](https://github.com/pipeshub-ai/pipeshub-ai) and add `--build`, so the app image is built from that clone: `./install.sh --build --ai-mode cpu`. The one-command installer and the published image do not have the modes yet.
 </Note>
 
-- **Accept the Gemma terms.** The model's repository on Hugging Face asks each account to accept them. Accept them on the [model page](https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf), create a read token, and export it for the installer: `export HF_TOKEN=<your token>`. `sudo` drops it from the environment, so with sudo keep it: `sudo --preserve-env=HF_TOKEN ./install.sh --ai-mode cpu` (or `curl ... | sudo --preserve-env=HF_TOKEN bash -s -- --ai-mode cpu`).
+- **Accept the Gemma terms.** The model's repository on Hugging Face asks each account to accept them. Accept them on the [model page](https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf), create a read token, and export it for the installer: `export HF_TOKEN=<your token>`. `sudo` drops it from the environment, so with sudo keep it: `sudo --preserve-env=HF_TOKEN ./install.sh --build --ai-mode cpu`.
 - **Run it with sudo, or as an account with a group of its own.** The installer writes a key that only the app and the model server may read. Without sudo, the key's group must be one only you are in, or set `LOCAL_LLM_GID` to such a group. The installer stops and says so otherwise.
 
 ## Install
 
-With the one-command installer:
+From a clone of the [repository](https://github.com/pipeshub-ai/pipeshub-ai):
 
 ```bash
-curl -fsSL https://get.pipeshub.com/install | bash -s -- --ai-mode cpu
+./install.sh --build --ai-mode cpu
 ```
 
-Or from a clone of the [repository](https://github.com/pipeshub-ai/pipeshub-ai):
+`--build` builds the app image from the clone and is saved in `.env`, so later runs keep building. Without it, the installer pulls the published image, which does not have the modes yet.
+
+The one-command installer takes the same flag only once a release newer than v1.3.0 is published. Until then it installs v1.3.0, which stops with `Unknown option: --ai-mode`:
 
 ```bash
-./install.sh --ai-mode cpu
+# Only with a release newer than v1.3.0
+curl -fsSL https://get.pipeshub.com/install | bash -s -- --ai-mode cpu
 ```
 
 The installer runs as usual, and also:
@@ -60,7 +63,12 @@ The installer runs as usual, and also:
 5. On a new install, sets the CPU embedder: int8 weights on OpenVINO, a 384-token window, and the reranker's threads.
 6. Starts the stack with the `local-ai` profile.
 
-With `--print-env-only`, the installer writes `.env` and prints the command that downloads the model, with the models folder and the model file filled in. Run it before you start the stack. The helper is `scripts/local-ai-model.sh` in the install directory: `deployment/docker-compose/scripts/local-ai-model.sh` in a clone, `./pipeshub/scripts/local-ai-model.sh` with the one-command installer.
+With `--print-env-only`, the installer writes `.env`, starts nothing, and prints the commands to run yourself, in this order, before the one that starts the stack:
+
+1. **Download the chat model.** The command has the models folder and the model file filled in.
+2. **Fetch the other models** into the model volume (`python -m app.ai_mode.prefetch`, about 3 to 5 GB, once). Without them, the app starts but its first embedding call fails, because nothing is downloaded while PipesHub runs. If you build from a clone, add `--build` right after `run` in that command, so it uses an image built from your clone and not an older local one. See [Fetch or check by hand](/deployment/private-ai-offline#fetch-or-check-by-hand).
+
+The helper that downloads the chat model is `scripts/local-ai-model.sh` in the install directory: `deployment/docker-compose/scripts/local-ai-model.sh` in a clone, `./pipeshub/scripts/local-ai-model.sh` with the one-command installer.
 
 ## Add the chat model
 

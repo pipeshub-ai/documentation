@@ -9,7 +9,7 @@ icon: "cloud"
 PipesHub installs the same way on Azure as anywhere else. This page covers the parts that are specific to Azure; the rest is in the [Deployment Overview](/deployment/overview).
 
 <Info>
-The [Google Cloud guide](/deployment/vendor/gcp) is a complete worked example, including reverse proxy configuration and backup and restore procedures. Those sections are not GCP-specific and apply here too.
+Reverse proxy configuration is in [Serving it over HTTPS](/deployment/overview#serving-it-over-https), and backups are in [Backup and restore](/deployment/backup-restore).
 </Info>
 
 ## 1. Create the machine
@@ -22,7 +22,7 @@ Create a **Virtual Machine** running Ubuntu 22.04 LTS or later. A `Standard_D4s_
 
 In the VM's **Network security group**, add inbound rules allowing `80` and `443` from anywhere, and `22` from your own address only.
 
-Do not expose the database ports. PipesHub reaches them over the internal Docker network, and nothing outside the host needs them.
+Do not open port `3000` to the internet: until the first account exists, anyone who can reach PipesHub can create it and becomes the administrator. Do not expose the database ports either. PipesHub reaches them over the internal Docker network.
 
 ## 3. Install Docker
 
@@ -42,7 +42,17 @@ cd ~/pipeshub
 
 When the installer asks for the **Public HTTPS URL**, enter the domain people will use. This is written to `.env` as `FRONTEND_PUBLIC_URL` and is what OAuth callbacks and email invitations are built from.
 
-## 5. Put HTTPS in front of it
+## 5. Create the first account
+
+Do this before PipesHub has a public hostname. On your own computer, open an SSH tunnel:
+
+```bash
+ssh -L 3000:localhost:3000 azureuser@your-vm-ip
+```
+
+Then open `http://localhost:3000` and complete the [onboarding](/onboarding). See [Create the first account](/deployment/overview#create-the-first-account).
+
+## 6. Put HTTPS in front of it
 
 <Warning>
 Browsers block features PipesHub needs when the page is served over plain HTTP from anything other than `localhost`. The usual symptom is a white screen after a deployment that otherwise looks healthy.
@@ -50,31 +60,35 @@ Browsers block features PipesHub needs when the page is served over plain HTTP f
 
 Two common choices on Azure:
 
-- **Application Gateway** with a certificate from Azure Key Vault, forwarding to the VM on port 3000.
-- **Nginx or Caddy on the VM**, with a Let's Encrypt certificate. Simpler, and no gateway cost.
+- **Application Gateway** with a certificate from Azure Key Vault, forwarding to the VM on port 3000. Allow port 3000 in the network security group only from the gateway's subnet, raise the backend request timeout to `3600` seconds, and [rewrite `X-Forwarded-For`](/deployment/overview#public-url-and-trust_proxy).
+- **Caddy or Nginx on the VM**, with a Let's Encrypt certificate. Simpler, and no gateway cost.
 
-Whichever you choose, terminate TLS there and forward to PipesHub on port 3000.
+Whichever you choose, forward to PipesHub on port 3000, then set `FRONTEND_PUBLIC_URL` and `TRUST_PROXY=1` as described in [Public URL and TRUST_PROXY](/deployment/overview#public-url-and-trust_proxy).
 
-## 6. Check it is running
+## 7. Check it is running
 
 ```bash
 docker compose -p pipeshub-ai ps
 curl -fsS http://localhost:3000/api/v1/health/services
 ```
 
-Then open your domain in a browser and complete the [onboarding](/onboarding).
+Then open your domain in a browser and sign in.
 
 ## Day-two operations
 
 Run these from `~/pipeshub`:
 
-```bash
-./install.sh --upgrade      # pull the latest images
-./install.sh --stop         # stop, keeping data
-./install.sh --uninstall    # stop and delete all data
-```
+| Command | What it does |
+|---|---|
+| `./install.sh --upgrade` | Pulls the latest images |
+| `./install.sh --stop` | Stops PipesHub and keeps the data |
+| `./install.sh --uninstall` | Stops PipesHub and **deletes all data** |
 
-For backup and restore, follow the [procedures in the GCP guide](/deployment/vendor/gcp#backup-data) — they operate on Docker volumes and are not specific to any cloud.
+For backup and restore, follow [Backup and restore](/deployment/backup-restore).
+
+<Warning>
+If you used the backup commands in an earlier version of the GCP guide, which this page linked to, they **did not include uploaded files**. [Check your backups](/deployment/backup-restore#check-older-backups-for-uploaded-files) and take a new one.
+</Warning>
 
 ## Related
 

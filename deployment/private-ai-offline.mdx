@@ -40,7 +40,7 @@ docker compose -p <project> run --rm --no-deps --entrypoint /usr/local/bin/docke
   pipeshub-ai sh -c 'cd /app/python && python -m app.ai_mode.prefetch --check'
 ```
 
-It exits with `1` and names each missing model. At run time, a missing model fails the part of PipesHub that needs it, with an `ai_mode.model_missing` log line that names the command.
+It exits with `1` and names each missing model (`3` when the PDF layout models are there but do not load). At run time, a missing model fails the part of PipesHub that needs it, with an `ai_mode.model_missing` log line that names the command.
 
 ## Air-gapped hosts
 
@@ -58,7 +58,7 @@ It exits with `1` and names each missing model. At run time, a missing model fai
     For CPU mode or a model server, also download the chat model file on the connected machine with `deployment/docker-compose/scripts/local-ai-model.sh <folder>`. That is the CPU model. For a `gpu_small` or `gpu_large` model server, name the 26B file: `deployment/docker-compose/scripts/local-ai-model.sh <folder> gemma-4-26B_q4_0-it.gguf`. Both need `HF_TOKEN`, see [Private AI on CPU](/deployment/private-ai-cpu#before-you-install).
   </Step>
   <Step title="Copy them across">
-    Copy the `hf` folder into the `<project>_pipeshub_hf_cache` volume on the air-gapped host, and the chat model file into `LOCAL_LLM_MODELS_DIR`. For a [model server](/deployment/private-ai-model-server), copy the chat model file to the model machine instead, into its `--models-dir` (default `deployment/model-server/models`), and load the llama.cpp image its `docker-compose.yml` pins. With the image already loaded:
+    Copy the `hf` folder into the `<project>_pipeshub_hf_cache` volume on the air-gapped host, and the chat model file into `LOCAL_LLM_MODELS_DIR`. For a [model server](/deployment/private-ai-model-server), copy the chat model file to the model machine instead, into its `--models-dir` (default `deployment/model-server/models`), and load the llama.cpp image its `docker-compose.yml` pins (see the note below). With the image already loaded:
 
     ```bash
     docker volume create <project>_pipeshub_hf_cache
@@ -72,6 +72,10 @@ It exits with `1` and names each missing model. At run time, a missing model fai
 </Steps>
 
 Load the images first as in [Air-gapped installation](/deployment/vendor/private#air-gapped-installation). CPU mode also needs the llama.cpp image that `docker-compose.yml` pins by digest for the `local-llm` service.
+
+<Note>
+`local-llm` (and the model server's `llama-cpu` and `llama-gpu`) names its image by digest, and on Docker's classic image store `docker load` restores an image's tags but not the digest it was pulled by, so Compose would try to pull it. Use Docker's containerd image store on both hosts, save the image under a tag, and after `docker load` check that `docker image inspect <image>@sha256:<digest>` finds it.
+</Note>
 
 ## OCR models
 

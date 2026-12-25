@@ -30,7 +30,11 @@ Expect answers in tens of seconds, not the few seconds a hosted model or a GPU m
 
 ## Before you install
 
-- **Accept the Gemma terms.** The model's repository on Hugging Face asks each account to accept them. Accept them on the [model page](https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf), create a read token, and export it for the installer: `export HF_TOKEN=<your token>`.
+<Note>
+Private AI modes need a PipesHub release newer than v1.3.0. Until one is published, install from a clone of the [repository](https://github.com/pipeshub-ai/pipeshub-ai) and add `--build`, so the app image is built from that clone: `./install.sh --build --ai-mode cpu`. The one-command installer and the published image do not have the modes yet.
+</Note>
+
+- **Accept the Gemma terms.** The model's repository on Hugging Face asks each account to accept them. Accept them on the [model page](https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf), create a read token, and export it for the installer: `export HF_TOKEN=<your token>`. `sudo` drops it from the environment, so with sudo keep it: `sudo --preserve-env=HF_TOKEN ./install.sh --ai-mode cpu` (or `curl ... | sudo --preserve-env=HF_TOKEN bash -s -- --ai-mode cpu`).
 - **Run it with sudo, or as an account with a group of its own.** The installer writes a key that only the app and the model server may read. Without sudo, the key's group must be one only you are in, or set `LOCAL_LLM_GID` to such a group. The installer stops and says so otherwise.
 
 ## Install
@@ -64,7 +68,7 @@ After sign-up, add the local chat model in onboarding or in **Workspace settings
 
 <Steps>
   <Step title="Pick the OpenAI-compatible provider">
-    Under **For LLMs**, select **Configure** on **OpenAI API Compatible**.
+    Under **For LLMs**, select **Configure** on **OpenAI Compatible**.
   </Step>
   <Step title="Point it at the local server">
     - **Endpoint URL:** `http://local-llm:8080/v1`
@@ -118,7 +122,7 @@ The model server has a higher CPU weight than every other container, so chat kee
 | `EMBEDDING_SERVER_RUNTIME`, `EMBEDDING_SERVER_MAX_SEQ_LENGTH` | `openvino`, `384` | The CPU embedder: int8 weights, a 384-token window. New installs only. |
 | `EMBEDDING_SERVER_RERANK_THREADS`, `EMBEDDING_SERVER_THREADS` | See above | Reranker and embedder threads. |
 
-Later runs, `--reconfigure` and `--upgrade` included, keep all of these. Only `--ai-mode` changes them. To apply a hand edit, run `docker compose up -d` from the install directory.
+Later runs, `--reconfigure` and `--upgrade` included, keep all of these. Only `--ai-mode` changes them. To apply a hand edit, run `./install.sh` again from the install directory: it checks the values and starts the stack with all of its Compose files. A plain `docker compose up -d` works only on an install with no extra Compose files (`--ca-cert`, `PIPESHUB_COMPOSE_OVERRIDES`).
 
 <Warning>
 On an existing install, `--ai-mode cpu` leaves the embedder as it is. Changing the embedding runtime means re-indexing, because the stored vectors were made with the old one.

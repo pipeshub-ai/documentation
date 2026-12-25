@@ -17,10 +17,10 @@ In a [Private AI mode](/ai-models/ai-modes), PipesHub reads scanned PDFs with OC
 
 | Mode | Engine |
 |---|---|
-| Private · CPU | Engines that run on the CPU inside PipesHub: OnnxTR for pages in Latin script, RapidOCR for pages in other scripts, and Tesseract when OnnxTR cannot run. |
+| Private · CPU | Engines that run on the CPU inside PipesHub: OnnxTR for pages in Latin script, Tesseract with its Hindi model for pages in Devanagari, RapidOCR for Chinese and Japanese, and Tesseract when OnnxTR cannot run. |
 | Private · small GPU, Private · large GPU | A vision model on your network: an LLM marked **Runs on this network (local)** with **Multimodal** on. With no model that can read images, the CPU engines read the pages. |
 
-RapidOCR takes a page when the document's own text is in another script, or when OnnxTR reads the page with low confidence. It never removes or replaces a line OnnxTR read with confidence, so the Latin text on a mixed page is kept.
+RapidOCR or Tesseract takes a page when the document's own text is in their script, or when OnnxTR reads the page with low confidence. Neither removes or replaces a line OnnxTR read with confidence, so the Latin text on a mixed page is kept.
 
 If the only models that can read images are not local, the scan is not sent to them. The file gets the reason: "This workspace runs in a private AI mode, and the model set up to read scanned pages is not on this network, so no page was sent to it. Set up a vision model on this network, or remove the model that is not local."
 
@@ -29,12 +29,13 @@ If the only models that can read images are not local, the scan is not sent to t
 The CPU engines read:
 
 - **Latin** script: English and other languages written in Latin letters (OnnxTR);
+- **Devanagari** (Hindi), with Tesseract's Hindi model, which also reads the English words on a bilingual line;
 - **CJK**: Chinese and Japanese (Han, Hiragana and Katakana), with RapidOCR.
 
-Other scripts are not read on a CPU: Devanagari (Hindi, Marathi and others), the other Indic scripts, Cyrillic, Greek, Arabic, Hangul and others. A page with text in such a script is marked as only partly read (`unsupported_script`), and a page read with low confidence is marked `low_confidence`. Nothing on the page is dropped: its Latin text is indexed, and the lines in the other script keep whatever the Latin engine made of them, which is not readable text. A document whose own text layer is in an unsupported script is not sent to OCR.
+Other scripts are not read on a CPU: the other Indic scripts (Tamil, Bengali, Telugu and others), Cyrillic, Greek, Arabic, Hangul and others. A page with text in such a script is marked as only partly read (`unsupported_script`), and a page read with low confidence is marked `low_confidence`. Nothing on the page is dropped: its Latin text is indexed, and the lines in the other script keep whatever the Latin engine made of them, which is not readable text. A document whose own text layer is in an unsupported script is not sent to OCR.
 
 <Warning>
-Known limit: the Latin engine can read some Indic scripts, such as Tamil, Bengali and Telugu, as confident runs of zeros. Such a page may not be marked as partly read, and its text is not searchable.
+The Latin engine reads some Indic scripts, such as Tamil, Bengali and Telugu, as confident runs of zeros. PipesHub marks such a page as partly read (`unsupported_script`), and its text in that script is not searchable.
 </Warning>
 
 ### Hindi
@@ -42,20 +43,20 @@ Known limit: the Latin engine can read some Indic scripts, such as Tamil, Bengal
 | Document | What happens |
 |---|---|
 | A PDF with real Hindi text (Unicode), such as one exported from a word processor | Indexed from its text, like any PDF with text. Search and answers work in Hindi. |
-| A scanned page in Hindi | Not read on a CPU. The page is marked partly read, and its Hindi text cannot be found by search. |
-| A scanned page in Hindi and English, such as a bilingual form | The English lines are read and indexed. The Hindi lines are not readable, and the page is marked partly read. |
-| A PDF typed in a legacy Hindi font (Kruti Dev, DevLys and similar) | The text is not converted to Unicode, so search does not find it as Hindi. |
+| A scanned page in Hindi | Read on the CPU with Tesseract's Hindi model. A page read with low confidence is marked partly read (`low_confidence`). |
+| A scanned page in Hindi and English, such as a bilingual form | Both the Hindi and the English lines are read and indexed. |
+| A PDF typed in a legacy Hindi font (Kruti Dev, DevLys and similar) | PipesHub recognises the legacy font and reads the page again from its image with OCR, so its Hindi text can be found by search. |
 
 In chat, the CPU and small GPU modes recognise whole-document requests in Hindi and Hinglish (a summary, a list of every item, the key points), as they do in English. See [Whole-document questions](/ai-models/ai-modes#whole-document-questions).
 
-To index scanned Hindi pages, use a GPU mode with a vision model on your network that reads Hindi, marked **Runs on this network (local)**, with **Multimodal** on.
+In a GPU mode with a vision model on your network marked **Runs on this network (local)** and **Multimodal** on, that model reads scanned pages, Hindi included.
 
 ## Pages that are not read
 
 A scan is never failed because some of its pages could not be read. The file is indexed with the pages that were read, and the others are left out. A page is left out when:
 
 - its script is not supported, or the engine's confidence is too low (the page keeps the text that was read);
-- the document has more than `OCR_MAX_PAGES` pages (default 300): the pages past that are not read;
+- more than `OCR_MAX_PAGES` pages of the document need OCR (default 300): the ones past that are not read;
 - the images on a page hold more than `OCR_MAX_PAGE_MPIXELS` megapixels together (default 50);
 - reading the page or the document took longer than its time limit;
 - the OCR job reached its memory limit (`OCR_MEMORY_MB`): the pages after that point are not read.
@@ -78,7 +79,7 @@ Scans indexed before this, or indexed in Cloud models mode, are shown as before.
 
 OCR runs in the indexing service. Each engine job loads its model, reads, then frees it.
 
-**Minimum memory: the indexing service's own memory, plus about 1 GiB for each document being OCR'd at once.** An engine job with its model and page images holds about 1 GiB (PipesHub budgets 1.1 GiB for it). With the defaults, at most 2 documents are read at once per indexing process, each with 2 threads: about 4 vCPU and 2.5 GB of memory on top of the service. Raising `OCR_MAX_CONCURRENT` adds about 1 GiB and `OCR_JOBS` threads for each extra document.
+**Minimum memory: the indexing service's own memory, plus about 1 GiB for each document being OCR'd at once.** An engine job with its model and page images holds about 1 GiB (PipesHub budgets 1 GiB for it). With the defaults, at most 2 documents are read at once per indexing process, each with 2 threads: about 4 vCPU and 2.5 GB of memory on top of the service. Raising `OCR_MAX_CONCURRENT` adds about 1 GiB and `OCR_JOBS` threads for each extra document.
 
 ## Limits and settings
 
@@ -86,12 +87,12 @@ OCR runs in the indexing service. Each engine job loads its model, reads, then f
 |---|---|---|
 | `OCR_MAX_CONCURRENT` | `2` | Documents read at once per indexing process. |
 | `OCR_JOBS` | `2` | Threads per document. |
-| `OCR_MAX_PAGES` | `300` | Pages read per document. |
+| `OCR_MAX_PAGES` | `300` | Pages read by OCR per document. |
 | `OCR_MAX_PAGE_MPIXELS` | `50` | Megapixels of a page's images together; a page over it is not read. |
 | `OCR_PAGE_TIMEOUT_SECONDS` | `60` | Time limit per page. |
 | `OCR_DOCUMENT_TIMEOUT_SECONDS` | `0` (2 seconds per page per job, plus 30) | Time limit per document. |
 | `OCR_MEMORY_MB` | `3072` | Memory one OCR job may add. Pages past it are not read (`memory_limit`). `0` leaves it unlimited. |
-| `OCR_NON_LATIN_CONFIDENCE` | `0.85` | Below this confidence, a page goes to RapidOCR, and a page no engine reads above it is left unread. |
+| `OCR_NON_LATIN_CONFIDENCE` | `0.85` | Below this confidence, a page is read again by RapidOCR or Tesseract. A page no engine reads above it keeps its text and is marked `low_confidence`; in a document whose text layer is Chinese or Japanese, it is left unread. |
 
 `docker-compose.yml` does not pass these to the container. Set them with a Compose override file named in `PIPESHUB_COMPOSE_OVERRIDES`.
 

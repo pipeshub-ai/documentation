@@ -38,6 +38,8 @@ The GPU sizes are rough starting points, not measured figures: the model's weigh
 See [Private AI on CPU](/deployment/private-ai-cpu) to try it on one machine, and [Model server on its own machine](/deployment/private-ai-model-server) for the GPU modes.
 
 <Note>
+Private AI modes need a PipesHub release newer than v1.3.0. Until one is published, install from a clone of the [repository](https://github.com/pipeshub-ai/pipeshub-ai) and add `--build`, so the app image is built from that clone: `./install.sh --build --ai-mode cpu`. The one-command installer and the published image do not have the modes yet.
+
 Private modes are offered only when the deployment turns them on. The installer does that when you install with `--ai-mode` (see [Private AI on CPU](/deployment/private-ai-cpu)). You can also set `PIPESHUB_PRIVATE_AI_MODES=true` in `.env` and recreate the containers. While it is off, the AI mode section is not shown and a Private mode cannot be chosen. Turning it off again does not change a mode that is already saved.
 </Note>
 
@@ -53,7 +55,7 @@ Private modes are offered only when the deployment turns them on. The installer 
 | Prompt size | Standard | Compact | Compact | Standard |
 | Results to rerank | Admin's choice | 16 | 50 | 100 |
 | Results kept | Admin's choice | Default | 8 | 12 |
-| Reranker | Admin's choice | Small (CPU) | Base (GPU) | Large (GPU) |
+| Reranker | The deployment's rerank service, if one is set | Small (CPU), English questions only | None yet: search order kept | None yet: search order kept |
 | Text recognition (OCR) | Admin's choice | CPU | Local GPU | Local GPU |
 | Reasoning | Admin's choice | Off unless the user asks | Off unless the user asks | On |
 | Classify records while indexing | On | Off | On | On |
@@ -62,8 +64,9 @@ Private modes are offered only when the deployment turns them on. The installer 
 
 What this means in practice:
 
-- **Private · CPU** and **Private · small GPU** chat the same way. Both run a small quantized model, so they use the same compact prompts and the same short tool list. The assistant searches and reads records and answers with citations. There are no built agents, actions or web search, and no extra model calls before the answer. A question sent to the assistant in agent mode is answered as a quick search instead of being refused. The small GPU mode answers faster, reranks more results, reads more of each document and gives longer answers. The CPU mode answers in tens of seconds, with shorter answers.
+- **Private · CPU** and **Private · small GPU** chat the same way. Both run a small quantized model, so they use the same compact prompts and the same short tool list. The assistant searches and reads records and answers with citations. There are no built agents, actions or web search, and no extra model calls before the answer. A question sent to the assistant in agent mode is answered as a quick search instead of being refused. The small GPU mode answers faster, reads more of each document and gives longer answers. The CPU mode answers in tens of seconds, with shorter answers.
 - **Private · large GPU** has every feature of Cloud mode, on local models.
+- Only **Private · CPU** reranks search results yet, and only for English questions. The GPU modes keep the search order until a GPU reranker is added, so their **Results to rerank** value has no effect yet.
 - Indexing steps a mode turns off are skipped, never failed. In the CPU mode, spreadsheets and CSV files are read by their layout instead of by a model, tables get no model summary, and images get no description.
 - Background agent runs are not available in any Private mode yet. Ask in the chat instead.
 
@@ -93,12 +96,12 @@ On a deployment held to a Private mode (see [below](/ai-models/ai-modes#holding-
 
 A model is local when either of these holds:
 
-- **PipesHub runs it itself.** The built-in embedding providers (Default, Hugging Face, Sentence Transformers) and Whisper speech to text are local, as long as no endpoint is set for them.
+- **PipesHub runs it itself.** The built-in embedding providers (Default, Hugging Face, Sentence Transformers) and Whisper speech to text are local without the mark. The embedding providers run on the deployment's own embedding server, so they count as local while its address (`EMBEDDING_SERVER_URL`) is private; an endpoint set on the model is not used.
 - **It is marked local and its address is private.** In the model's settings, turn on **Runs on this network (local)**. PipesHub accepts the mark only when:
-  - the provider sends requests to an address you set: Ollama, LM Studio, LiteLLM Proxy, an OpenAI-compatible server (vLLM and llama.cpp included), or OpenAI with your own base URL. A provider that always calls its own service, such as Anthropic, Gemini, Groq or Mistral, is never local;
+  - the provider sends requests to an address you set: Ollama, LM Studio, LiteLLM Proxy, Azure OpenAI, Azure AI, Together, an OpenAI-compatible server (vLLM and llama.cpp included), or OpenAI with your own base URL. A provider that always calls its own service, such as Anthropic, Gemini, Groq or Mistral, is never local;
   - the endpoint names a local host: loopback, a private range (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), the shared range `100.64.0.0/10`, an IPv6 unique local address, a single-label name, or a name ending in `.internal`, `.local`, `.lan`, `.home.arpa` or `.localhost`. A cloud metadata address is never local.
 
-Otherwise the save is refused with "A model marked local uses a public address." The address is checked again every time PipesHub opens a connection: a name that later resolves to a public address is refused at that point, and nothing is sent. A local model is never reached through a proxy. If you move a model to an endpoint that is not local, its mark is removed and PipesHub tells you so.
+Otherwise the save is refused with "This endpoint has a public address, so the model can't be marked local. Use a loopback, private or internal host name." The address is checked again every time PipesHub opens a connection: a name that later resolves to a public address is refused at that point, and nothing is sent. A local model is never reached through a proxy. If you move a model to an endpoint that is not local, its mark is removed and PipesHub tells you so.
 
 A Private mode cannot work while the deployment blocks private addresses (`PIPESHUB_BLOCK_PRIVATE_ADDRESSES=true`). A Private mode also needs the deployment's `SECRET_KEY`, which every installer-made `.env` has.
 
@@ -121,7 +124,7 @@ A Private mode cannot work while the deployment blocks private addresses (`PIPES
   </Step>
   <Step title="Review the changes">
     Before anything is saved, PipesHub shows what the switch changes:
-    - **Defaults moved to local models** and **Roles moved to local models**: each default and role on a model that is not local moves to the first local model of that type.
+    - **Defaults moved to local models** and **Roles moved to local models**: the default chat, image generation, speech to text and text to speech models, and the roles that use them, move off a model that is not local to a local model of that type.
     - **Models that won't be used in this mode**: every model that is not local. They stay in your settings and come back if you switch to Cloud models; in the Private mode they are refused.
     - **Settings that change with the mode**: each setting the mode changes, and when it takes effect (live, for records indexed from now on, after a restart, or after a reindex).
     - **Roles with no local model**: these use the default model instead.

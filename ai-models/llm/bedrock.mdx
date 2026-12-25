@@ -115,7 +115,11 @@ Set it when PipesHub must reach Bedrock through a specific address instead of th
 
 **Example:** `https://vpce-0123456789abcdef0-abcd1234.bedrock-runtime.us-east-1.vpce.amazonaws.com`
 
-The field applies only to model calls (the `bedrock-runtime` client). The Region is still required: requests are signed for it. Link-local and cloud metadata addresses are always refused. If your deployment sets `PIPESHUB_BLOCK_PRIVATE_ADDRESSES=true`, an endpoint on a private address is refused too (see [Environment variables](/deployment/environment-variables#network-and-security)). That check covers direct connections only. When model calls go through an HTTP(S) proxy (`HTTP_PROXY` or `HTTPS_PROXY`), the proxy looks up the host name, so a name that resolves to a private address is not refused: filter destinations at the proxy.
+The field applies only to model calls (the `bedrock-runtime` client). The Region is still required: requests are signed for it. Link-local and cloud metadata addresses are always refused. If your deployment sets `PIPESHUB_BLOCK_PRIVATE_ADDRESSES=true`, an endpoint on a private address is refused too (see [Environment variables](/deployment/environment-variables#network-and-security)).
+
+When you add the model, PipesHub looks up the endpoint's host name and refuses it if it resolves to one of those addresses, even when a proxy is set. With `PIPESHUB_BLOCK_PRIVATE_ADDRESSES=true`, that includes a VPC endpoint name that resolves to a private address. A name that can't be looked up is refused too, unless PipesHub reaches it through an HTTP(S) proxy (`HTTP_PROXY` or `HTTPS_PROXY`, and not excluded by `NO_PROXY`), because it may resolve only on the proxy's side. See [Health check error messages](/ai-models/overview#health-check-error-messages).
+
+Model calls check the address again each time they connect. A call that goes through a proxy is the exception: the proxy looks up the name, so filter destinations at the proxy as well.
 
 ### Context Length
 

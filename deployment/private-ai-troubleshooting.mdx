@@ -62,6 +62,8 @@ Each model call in a Private mode has a time limit: 90 seconds in **Private · C
     ```
 
     It is back once it shows as healthy, which can take a few minutes while it loads its weights. On a [model server on its own machine](/deployment/private-ai-model-server), use the service name `llama-cpu` or `llama-gpu` instead of `local-llm`.
+
+    Releases that add a swap check to the model server also run this check every 5 minutes, and log a `model_server.swapped` line, with the amount in swap and this fix, while part of the model is in swap. Look for it with `docker compose logs local-llm | grep model_server.swapped`.
   </Accordion>
 
   <Accordion title="PipesHub couldn't connect to the AI model">
@@ -69,7 +71,7 @@ Each model call in a Private mode has a time limit: 90 seconds in **Private · C
 
     PipesHub could not open a connection to the model server.
 
-    - Check that the server is up and healthy (see [First checks](#first-checks)). After a restart, it can take a few minutes to load its weights.
+    - Check that the server is up and healthy (see [First checks](/deployment/private-ai-troubleshooting#first-checks)). After a restart, it can take a few minutes to load its weights.
     - Check that the model's **Endpoint URL** in **Workspace settings** → **AI models** matches the server: `http://local-llm:8080/v1` for the bundled server, or the `--model-url` you installed with.
     - For a model server on its own machine, check its firewall allows the PipesHub host. If the key was rotated on one machine only, calls fail with `401` until both have the new key: see [Rotate the key](/deployment/private-ai-model-server#rotate-the-key).
   </Accordion>
@@ -92,10 +94,11 @@ A Private mode refuses a call before anything is sent, and says why.
 | "Nothing was sent to the AI model, because this workspace runs in a Private AI mode, which only allows models on this network, and the AI model is not one. Pick another model, or ask a workspace admin." | The chat picked a model that is not local. | Pick a local model in the composer. An admin can [mark a self-hosted model local](/ai-models/ai-modes#what-counts-as-a-local-model). |
 | "Agents are turned off in this workspace's AI mode. Ask in the assistant instead, or ask an admin to choose a mode that allows agents." | Built agents are off in **Private · CPU** and **Private · small GPU**. | Ask the assistant. For agents on local models, an admin chooses **Private · large GPU**. |
 | "Background runs are not available in this workspace's private AI mode yet. Ask in the chat instead." | Background agent runs are not available in any Private mode yet. | Ask in the chat. |
-| "Your organization's AI settings could not be read just now, so nothing was sent to an AI model. Try again in a moment." | The settings store did not answer. PipesHub fails closed rather than guess the mode. | Try again. Indexing waits and retries on its own. If it lasts, check the health of the stack (see [First checks](#first-checks)). |
+| "Your organization's AI settings could not be read just now, so nothing was sent to an AI model. Try again in a moment." | The settings store did not answer. PipesHub fails closed rather than guess the mode. | Try again. Indexing waits and retries on its own. If it lasts, check the health of the stack (see [First checks](/deployment/private-ai-troubleshooting#first-checks)). |
 | "The AI mode saved for this workspace is not one this version of PipesHub knows, so nothing was sent to an AI model. An admin can choose a mode again in Workspace → AI Models." | The mode was saved by a newer PipesHub version. | An admin chooses a mode again in **AI models**, or upgrades PipesHub. |
 | "This file wasn't processed, because this workspace runs in a Private AI mode, which only allows models on this network, and the AI model is not one (the AI model set up for indexing). An admin can choose another in Workspace → AI Models, then reindex the file." | Indexing was set up to use a model that is not local. | An admin chooses a local model in **AI models**, then reindexes the file. |
 | "Search can't run because the knowledge base was indexed with a different embedding model than the one now configured. An admin can switch back to that model, or reindex." | The index was built with another embedding model. This happens when an install with no saved embedding model is moved to a Private mode: see [Embedding model](/ai-models/ai-modes#embedding-model). | Save the embedding model the index was built with, or reindex. |
+| "Search is paused because the search index is missing its embedding-model label. An admin can restore it; if the index was built with another embedding model, switch back to that model or reindex." | The index does not record which embedding model built it. At start-up PipesHub re-embeds a sample of the stored passages, and restores the label itself when they match the configured embedding model. | Whoever runs the server runs `cd /app/python && python -m app.services.vector_db.manifest_repair` in the PipesHub container. It only reads: it shows what each source says about the model and checks the stored vectors. If the check passes, run it again with `--apply --model <model>`, naming the configured embedding model. If it fails, the index was built with another model: save that model, or reindex. |
 | "A model marked local uses a public address." | A model marked **Runs on this network (local)** points at a public address. | Use the model server's private address, or turn the mark off. |
 
 ### Scanned PDFs

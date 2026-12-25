@@ -25,7 +25,7 @@ In a Private mode, nothing leaves your servers: chat, search, indexing, embeddin
 | Chat model the installer sets up | Gemma 4 E4B, 4-bit (5.2 GB) | Gemma 4 26B-A4B, 4-bit (14.4 GB) | Gemma 4 26B-A4B, 4-bit (14.4 GB) |
 | Conversations answered at once | 2 | 4 | 8 |
 | Context per conversation | 8K tokens | 16K tokens | 32K tokens |
-| Longest prompt PipesHub sends | 4,000 tokens | The context, less room for the answer | The context, less room for the answer |
+| Longest prompt PipesHub sends | 4,000 tokens | Up to 16,000 tokens: the context, less room for the answer | The context, less room for the answer |
 | Longest answer | About 500 tokens | About 1,000 tokens | About 2,000 tokens |
 | Time limit for one model call | 90 seconds | 120 seconds | None |
 | Answer speed | Tens of seconds | A few seconds | A few seconds |
@@ -69,7 +69,13 @@ What this means in practice:
 
 ### Whole-document questions
 
-A request about a whole document, such as "list every action in this plan" or "summarise the report", makes the CPU and small GPU modes read that document, not only the passages the search found. When the request names one of the documents the search found more strongly than the others, or the search clearly points at one document, PipesHub reads it before the model's first call, so the answer comes in one call. A request names a document by words of its title that no other found title has. A quarter such as "Q3" matches a title that says "Third Quarter" and outweighs any one title word, but not two. To read a document other than the one the search ranked first, the request must name it by at least two more words, or by a quarter. So "summarise the Q3 report" reads the Third Quarter document even when an "SOC 3 Report" is ranked first, but the one word "report" never moves the read on its own. Requests in Hindi or Hinglish are recognised too.
+A request about a whole document, such as "list every action in this plan" or "summarise the report", makes the CPU and small GPU modes read that document, not only the passages the search found. When PipesHub can tell which document the request is about, it reads it before the model's first call, so the answer comes in one call:
+
+- **By name.** A request names a document by words of its title that no other found title has. A quarter such as "Q3" matches a title that says "Third Quarter" and outweighs any one title word, but not two. The document named most strongly is read. To read a document other than the one the search ranked first, the request must name it by at least two more words, or by a quarter. So "summarise the Q3 report" reads the Third Quarter document even when an "SOC 3 Report" is ranked first, but the one word "report" never moves the read on its own.
+- **By the search.** When the request names no document, the one the search ranked first is read if it holds at least 60% of the passages found and no other document holds more than half as many.
+- **None** when the request compares documents or asks for two of them ("the plan and the report"), or when no document clearly leads. The model can still read a whole document itself.
+
+Requests in Hindi or Hinglish are recognised too.
 
 A long document may not fit. Then the answer covers only the parts that were read, and ends with a fixed note, for example:
 
@@ -81,7 +87,7 @@ In the small GPU mode the note ends "A full-document answer for a long file need
 
 A mode never changes the embedding model you saved. Changing it means re-indexing, so it stays a separate choice in the embedding settings.
 
-On a deployment held to a Private mode (see [below](#holding-a-deployment-to-a-private-mode)) with no embedding model saved, PipesHub embeds with `BAAI/bge-m3`, which reads many languages. Without that hold, it embeds with `BAAI/bge-large-en-v1.5`, as before. An index built with one of them cannot be searched while the other is in use: save the model it was built with, or reindex.
+On a deployment held to a Private mode (see [below](/ai-models/ai-modes#holding-a-deployment-to-a-private-mode)) with no embedding model saved, PipesHub embeds with `BAAI/bge-m3`, which reads many languages. Without that hold, it embeds with `BAAI/bge-large-en-v1.5`, as before. An index built with one of them cannot be searched while the other is in use: save the model it was built with, or reindex.
 
 ## What counts as a local model
 
@@ -111,7 +117,7 @@ A Private mode cannot work while the deployment blocks private addresses (`PIPES
     - **Change the embedding model in Embedding settings first; this re-indexes.**
     - **The local model servers are too small for this mode.**
     - **The model endpoint policy blocks private network addresses.**
-    - **This server was installed to require a Private mode, so Cloud models can't be chosen here. Only whoever runs the server can change it.** The card links to [Holding a deployment to a Private mode](#holding-a-deployment-to-a-private-mode).
+    - **This server was installed to require a Private mode, so Cloud models can't be chosen here. Only whoever runs the server can change it.** The card links to [Holding a deployment to a Private mode](/ai-models/ai-modes#holding-a-deployment-to-a-private-mode).
   </Step>
   <Step title="Review the changes">
     Before anything is saved, PipesHub shows what the switch changes:

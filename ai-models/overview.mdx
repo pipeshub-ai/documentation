@@ -203,7 +203,7 @@ If a chat stops answering after a key expires or a model is removed at the provi
 
 Embedding models convert documents and search queries into numerical vectors so PipesHub can find semantically similar content. They power document indexing, semantic search, and retrieval across your workspace. At least one embedding model must be configured before you can index documents or use search.
 
-PipesHub ships with **BAAI/bge-large-en-v1.5** built-in as the system default. It works out of the box with no configuration required. Connect an external provider only if you need a different model.
+PipesHub ships with **BAAI/bge-large-en-v1.5** built-in as the system default. It works out of the box with no configuration required. A deployment held to a [Private AI mode](/ai-models/ai-modes#embedding-model) uses `BAAI/bge-m3` instead. Connect an external provider only if you need a different model.
 
 ### Open the embedding settings
 
@@ -248,7 +248,7 @@ Only workspace **admins** and **owners** can access the AI models settings page.
 
 | Provider | Required fields |
 |---|---|
-| **Default (System Provided)** | None: works out of the box<br/>Model: `BAAI/bge-large-en-v1.5` |
+| **Default (System Provided)** | None: works out of the box<br/>Model: `BAAI/bge-large-en-v1.5`, or `BAAI/bge-m3` on a deployment held to a Private AI mode |
 | [**OpenAI**](/ai-models/embedding/openai) | API Key, Model Name<br/>Optional: Base URL, Organization ID, Output Dimensions<br/>Examples: `text-embedding-3-small`, `text-embedding-3-large` |
 | [**Gemini**](/ai-models/embedding/gemini) | API Key, Model Name<br/>Example: `gemini-embedding-001` |
 | [**Vertex AI**](/ai-models/embedding/vertex-ai) | GCP Project ID, Service Account JSON, Model Name<br/>Optional: Region (default `us-central1`)<br/>Examples: `gemini-embedding-001`, `gemini-embedding-2` |
@@ -290,7 +290,7 @@ After saving, your model appears under **Configured models**. Each row has the f
 - **Delete**: permanently remove the configuration. You will be asked to type the model's name to confirm.
 
 <Note>
-While vectors are stored, PipesHub refuses to switch the **embedding model in use** to a different model or a different vector size. A different model is refused even if its vectors are the same size. The same model from another provider (for example `nomic-ai/nomic-embed-text` and `nomic-embed-text`) counts as unchanged: the change is saved and the stored vectors are kept. The embedding model in use is the default one, or the first configured model if none is marked default. With no embedding model configured, the built-in `BAAI/bge-large-en-v1.5` embeds your content.
+While vectors are stored, PipesHub refuses to switch the **embedding model in use** to a different model or a different vector size. A different model is refused even if its vectors are the same size. The same model from another provider (for example `nomic-ai/nomic-embed-text` and `nomic-embed-text`) counts as unchanged: the change is saved and the stored vectors are kept. The embedding model in use is the default one, or the first configured model if none is marked default. With no embedding model configured, the built-in `BAAI/bge-large-en-v1.5` embeds your content, or `BAAI/bge-m3` on a deployment held to a [Private AI mode](/ai-models/ai-modes#embedding-model).
 
 The refusal covers adding your first embedding model when content is already embedded with the built-in model, setting another model as default, deleting the model in use, and editing the model in use to change its model name or **Output Dimensions**. Adding, editing and deleting are refused with: "This model is embedding your indexed content. Delete the embeddings in Labs first, then change or delete the model and re-embed." **Set default** shows "Failed to set default model". In every case the model in use stays the same. The first model you add sizes the vector store only when the store is empty.
 

@@ -82,7 +82,7 @@ See [Governing agents](/agent-guide/governance) for the defaults, who can change
 
 PipesHub writes its logs to each container's standard output. It has no in-app audit log screen and no built-in export to other systems. Collect the container logs with your own tooling if you need to keep them.
 
-**Sign-in and account events.** The Node.js service writes one log line, on a logger named `audit`, for each of these:
+**Sign-in, account and membership events.** The Node.js service writes one log line, on a logger named `audit`, for each of these:
 
 - Sign-in (including each step of a multi-step sign-in), sign-out, and failed sign-ins with a reason code
 - Account locked and unlocked
@@ -91,12 +91,16 @@ PipesHub writes its logs to each container's standard output. It has no in-app a
 - One-time code sent
 - Email address changed
 - Authentication policy updated
+- People created, invited, updated, restored or deleted, and a person's role changed
+- Groups and teams created, updated or deleted, and members added or removed
+- Service accounts created, updated or deleted, and their tokens created or revoked
+- The organization created, updated or deleted, and its logo or onboarding status changed
 
 Each line has the event name, who acted, the target, the outcome and a reason code. It names users by PipesHub ID, never by email address. These lines are written at the `info` level, so they appear when `LOG_LEVEL` is `info` or lower, the default.
 
 **Agent tool calls.** Each tool call an agent or chat makes writes a log line with the tool's name, its outcome and, for a refused call, why it was refused.
 
-**Not logged as audit events:** which records a user opened or searched for, the questions asked in chat, changes to connectors, agents or settings, and user and group changes other than the account events above.
+**Not logged as audit events:** which records a user opened or searched for, the questions asked in chat, and changes to connectors, agents or settings other than the events above.
 
 ## Deleting data
 

@@ -1,6 +1,6 @@
 ---
 title: "Zoom"
-description: "Meetings, participants, recordings, and transcripts connector"
+description: "Meetings, participants, recording links, and transcripts connector"
 icon: "/logo/zoom.png"
 ---
 
@@ -9,7 +9,7 @@ icon: "/logo/zoom.png"
     <div className="flex items-center gap-3 mb-4">
       <img 
         src="/logo/zoom.png" 
-        alt="Zoom Logo" 
+        alt="Zoom connector logo" 
         className="w-8 h-8 object-contain flex-shrink-0"
       />
       <div className="text-xl font-semibold text-gray-900 dark:text-white">Zoom</div>
@@ -48,7 +48,7 @@ Zoom is the video conferencing and online meeting platform used by teams for cal
 ### Prerequisite: Admin-managed app + admin access
 
 <Warning>
-  The Zoom connector requires an **Admin-managed OAuth app** (not User-managed) and **admin access** to the Zoom account. One admin authorization covers all users — unlike the Zoom Toolset, which is User-managed and authorized per user.
+  The Zoom connector requires an **Admin-managed OAuth app** (not User-managed) and **admin access** to the Zoom account. One admin authorization covers all users, unlike the Zoom Action, which is User-managed and authorized per user.
 </Warning>
 
 #### Step 1: Create a Zoom General App
@@ -56,8 +56,10 @@ Zoom is the video conferencing and online meeting platform used by teams for cal
 Zoom replaced the standalone "OAuth App" type with the **General App** type, which supports the same 3-legged OAuth flow.
 
 1. Sign in to the [Zoom App Marketplace](https://marketplace.zoom.us/) with an account that has **admin privileges**.
-2. Click **Develop** in the top-right corner, then **Build App**.
+2. Click **Developer** in the left navigation, then click **Develop** and choose **Build an app**.
 3. Select **General App** and click **Create**.
+
+Server-to-Server OAuth apps are not supported. Create a General app.
 
 <div className="text-center">
   <img
@@ -85,29 +87,26 @@ In the app creation dialog, choose:
 </div>
 
 <Warning>
-  The choice between **Admin-managed** and **User-managed** is **permanent** — it cannot be changed after the app is created. Admin-managed is required because the connector uses admin-scoped Report APIs to sync meeting data for all users.
+  Admin-managed is required because the connector uses admin-scoped Report APIs to sync meeting data for all users. You can change how the app is managed later on **Basic Information**, but you must then re-check the app's scopes.
 </Warning>
 
-#### Step 3: Get the Redirect URL from PipesHub
+#### Step 3: Get the Redirect/Callback URL from PipesHub
 
-Before filling in the Zoom form, copy the Redirect URL from PipesHub so the values match exactly.
+Before filling in the Zoom form, copy the Redirect/Callback URL from PipesHub so the values match exactly.
 
-1. In PipesHub, go to **Workspace Settings** → **Connectors**, find **Zoom**, and click **+ Setup** for a new instance.
-2. The connector panel opens as a right-side drawer. On the **Authenticate Instance** tab, copy the **Redirect URL**.
+1. In PipesHub, go to **Workspace settings** → **Connectors**, find **Zoom**, and click **Set up** for a new instance.
+2. The connector panel opens as a right-side drawer. On the **Authenticate** tab, enter an **Instance name** and copy the **Redirect/Callback URL**.
 
-<div className="text-center">
-  <img
-    src="/images/connectors/zoom/zoom_config.png"
-    alt="PipesHub Zoom Authenticate Instance tab — copy the Redirect URL"
-    className="block mx-auto w-11/12"
-  />
-</div>
+<Frame>
+  <img className="block dark:hidden" src="/images/connectors/zoom/zoom_config.png" alt="PipesHub Zoom Authenticate tab: copy the Redirect/Callback URL" />
+  <img className="hidden dark:block" src="/images/connectors/zoom/zoom_config-dark.png" alt="PipesHub Zoom Authenticate tab: copy the Redirect/Callback URL" />
+</Frame>
 
 #### Step 4: Configure OAuth information in Zoom
 
 In the Zoom app builder, open **Basic Information** and scroll to **OAuth Information**:
 
-1. Paste the PipesHub **Redirect URL** into the **OAuth Redirect URL** field.
+1. Paste the PipesHub **Redirect/Callback URL** into the **OAuth Redirect URL** field.
 2. Add the same URL to the **OAuth Allow List** below.
 3. Click **Save**.
 
@@ -130,6 +129,7 @@ Open the **Scopes** section in the app builder and add the following **admin-sco
 | Scope | Purpose |
 |-------|---------|
 | `user:read:list_users:admin` | List all users in the Zoom account |
+| `user:read:user:admin` | Identify the admin who authorizes the app |
 | `report:read:user:admin` | Read per-user activity reports (meeting history) |
 | `report:read:list_meeting_participants:admin` | List meeting participants via Report API |
 | `meeting:read:meeting:admin` | Read meeting details (subject, settings, alt-hosts) |
@@ -139,14 +139,21 @@ Open the **Scopes** section in the app builder and add the following **admin-sco
 <div className="text-center">
   <img
     src="/images/connectors/zoom/scopes.png"
-    alt="Add the six admin scopes to the Zoom app"
+    alt="Add the admin scopes to the Zoom app"
     className="block mx-auto w-11/12"
   />
+  <p className="text-sm text-gray-600 dark:text-gray-400">The screenshot predates <code>user:read:user:admin</code>; add it along with the six scopes shown.</p>
 </div>
 
 <Info>
-  All scopes are **admin-scoped** (`*:admin`). Only Admin-managed apps can request these; User-managed apps cannot. If you chose User-managed in Step 2, you will not see these scopes in the list — delete the app and create a new Admin-managed one.
+  All scopes are **admin-scoped** (`*:admin`). Only Admin-managed apps can request these; User-managed apps cannot. If you chose User-managed in Step 2, you will not see these scopes in the list. Switch the app to Admin-managed on **Basic Information**, add the `:admin` scopes again, and re-authorize.
 </Info>
+
+<Note>
+  `user:read:user:admin` lets PipesHub read which Zoom admin authorized the app. If that admin's Zoom email differs from the email of the PipesHub user who set up the connector, that PipesHub user still gets the admin's access to the meetings this connector syncs.
+
+  **Connector already set up?** If your Zoom app doesn't have `user:read:user:admin` yet, add it in the app's **Scopes** section first, then click **Re-authenticate with provider** on the connector's **Authorize** tab. Zoom refuses an authorization that asks for a scope the app doesn't have. Until you reauthenticate, the connector keeps syncing as before and logs a warning on each sync.
+</Note>
 
 #### Step 6: Copy Client ID and Client Secret
 
@@ -155,56 +162,42 @@ Open the **Scopes** section in the app builder and add the following **admin-sco
    - **Client ID** — used as **Client ID** in PipesHub.
    - **Client Secret** — used as **Client Secret** in PipesHub.
 
-<div className="text-center">
-  <img
-    src="/images/connectors/zoom/app_credentials.png"
-    alt="Copy Zoom Client ID and Client Secret"
-    className="block mx-auto w-11/12"
-  />
-</div>
-
 <Warning>
   Store the Client Secret securely. It can be regenerated if needed, but you'll have to update your PipesHub configuration with the new value and re-authorize.
 </Warning>
 
-#### Step 7: Authenticate Instance tab — enter credentials
+#### Step 7: Authenticate tab — enter credentials
 
-Return to the PipesHub connector drawer. On the **Authenticate Instance** tab:
+Return to the PipesHub connector drawer. On the **Authenticate** tab:
 
-1. Confirm the **Redirect URL** matches the OAuth Redirect URL you saved in Zoom in Step 4.
+1. Confirm the **Redirect/Callback URL** matches the OAuth Redirect URL you saved in Zoom in Step 4.
 2. Enter:
    - **Client ID** — from Step 6
    - **Client Secret** — from Step 6
 3. Click **Next** to move to the **Authorize** tab.
 
-<div className="text-center">
-  <img
-    src="/images/connectors/zoom/connector_add_creds.png"
-    alt="Authenticate Instance tab — enter Client ID and Client Secret"
-    className="block mx-auto w-11/12"
-  />
-</div>
+<Frame>
+  <img className="block dark:hidden" src="/images/connectors/zoom/connector_add_creds.png" alt="Authenticate tab: enter Client ID and Client Secret" />
+  <img className="hidden dark:block" src="/images/connectors/zoom/connector_add_creds-dark.png" alt="Authenticate tab: enter Client ID and Client Secret" />
+</Frame>
 
 #### Step 8: Authorize tab — complete the OAuth flow
 
-On the **Authorize** tab, all the OAuth authorization work happens. The tab shows an **Authenticate** button to kick off the OAuth handshake.
+On the **Authorize** tab, all the OAuth authorization work happens. The tab shows an **Authenticate Zoom to proceed** button to kick off the OAuth handshake.
 
-<div className="text-center">
-  <img
-    src="/images/connectors/zoom/connector_authenticate_option.png"
-    alt="PipesHub Authorize tab with the Authenticate button"
-    className="block mx-auto w-11/12"
-  />
-</div>
+<Frame>
+  <img className="block dark:hidden" src="/images/connectors/zoom/connector_authenticate_option.png" alt="Authorize tab with the Authenticate Zoom to proceed button" />
+  <img className="hidden dark:block" src="/images/connectors/zoom/connector_authenticate_option-dark.png" alt="Authorize tab with the Authenticate Zoom to proceed button" />
+</Frame>
 
-1. Click **Authenticate** to start the OAuth flow. A popup opens to Zoom's authorization page.
+1. Click **Authenticate Zoom to proceed** to start the OAuth flow. A popup opens to Zoom's authorization page.
 2. Sign in as a Zoom **admin** (Admin-managed apps can only be authorized by admins).
 3. Review the requested scopes and click **Allow**.
 
 <div className="text-center">
   <img
     src="/images/connectors/zoom/oauth_admin_consent.png"
-    alt="Zoom admin OAuth consent — review scopes and Allow"
+    alt="Zoom admin OAuth consent: review scopes and Allow"
     className="block mx-auto w-11/12"
   />
 </div>
@@ -213,17 +206,17 @@ On the **Authorize** tab, all the OAuth authorization work happens. The tab show
   If the consent screen shows **"Only admins can install this app"** or blocks the install, confirm the signed-in Zoom user has admin privileges on the account.
 </Warning>
 
-4. The popup closes and returns you to PipesHub. The connector tile shows an **Authenticated** badge with a **Reauthenticate** option.
-5. Click **Next** to move to the **Configure Records** tab.
+4. The popup closes and returns you to PipesHub. The **Authorize** tab shows **Connected — you can continue to Configure records**, with a **Re-authenticate with provider** button.
+5. Click **Continue to configuration →** to move to the **Configure records** tab.
 
-#### Step 9: Configure Records tab — sync settings and indexing
+#### Step 9: Configure records tab — sync settings and indexing
 
-On the **Configure Records** tab, control how the connector syncs and what gets indexed.
+On the **Configure records** tab, control how the connector syncs and what gets indexed.
 
 **Sync settings** — configure your synchronization preferences first:
 
-1. **Sync Strategy** — `Scheduled` or `Manual`.
-2. **Sync Interval** — how often to sync (default: 60 minutes).
+1. **Sync strategy**: `Scheduled` or `Manual`.
+2. **Sync interval**: how often to sync (default: 1 hour).
 
 <div className="text-center">
   <img
@@ -242,24 +235,25 @@ On the **Configure Records** tab, control how the connector syncs and what gets 
 <div className="text-center">
   <img
     src="/images/connectors/zoom/zoom_filters.png"
-    alt="Configure Records tab — Index Meeting Transcripts toggle"
+    alt="Configure records tab: Index Meeting Transcripts toggle"
     className="block mx-auto w-11/12"
   />
 </div>
 
-- **Index Meeting Transcripts** (default: enabled) — include AI Companion meeting transcripts in search. Disable if you want to sync meetings without indexing transcript content.
+- **Enable Manual Indexing** — when on, synced records are not indexed until you choose them. When off, synced records are indexed automatically, subject to the other indexing settings below.
+- **Index Meeting Transcripts** (default: enabled) — index meeting records for search. When off, meeting records are still synced but not indexed, so neither the transcript nor the participant list is searchable.
 
-Click **Save** to save your configuration. PipesHub confirms the instance is ready with a final dialog — **"Instance is configured and ready to sync"** — offering two choices: **I'll do it later** or **Start syncing now**.
+Click **Save configuration**. If you added no sync filters, or turned on **Enable Manual Indexing**, PipesHub first asks **Start sync process?**; click **Confirm** to save. PipesHub then shows **Instance is configured and ready to sync!** with two choices: **I'll do it later** or **Start syncing now**.
 
 <div className="text-center">
   <img
     src="/images/connectors/zoom/enable_connector.png"
-    alt="Instance is configured and ready to sync — I'll do it later or Start syncing now"
+    alt="Instance is configured and ready to sync: I'll do it later or Start syncing now"
     className="block mx-auto w-11/12"
   />
 </div>
 
-Choose **Start syncing now** to kick off the initial sync immediately, or **I'll do it later** to enable the connector without an immediate sync. Monitor the **Indexing Progress** to track sync completion.
+Choose **Start syncing now** to start the first sync, or **I'll do it later** to leave the connector off until you turn on **Sync enabled** on the instance card. Click the arrow on the connector card and check the **Status** line to track the sync.
 
 ## Supported Features
 
@@ -295,12 +289,12 @@ The Zoom connector syncs the following from your Zoom account:
 - Regenerate the secret if necessary and update PipesHub
 
 **OAuth Redirect URL mismatch:**
-- The Redirect URL in PipesHub must match the **OAuth Redirect URL** saved in Zoom exactly — protocol, host, path, and trailing slash
+- The Redirect/Callback URL in PipesHub must match the **OAuth Redirect URL** saved in Zoom exactly — protocol, host, path, and trailing slash
 - Also ensure the same URL is on the **OAuth Allow List** in Zoom
 
 **Scopes missing on the consent screen:**
-- If admin scopes are not shown when authorizing, the app was likely created as **User-managed** instead of **Admin-managed**. Delete the app and create a new Admin-managed one.
-- Confirm all six scopes are added in the **Scopes** section of the app builder before authorizing.
+- If admin scopes are not shown when authorizing, the app was likely created as **User-managed** instead of **Admin-managed**. Switch it to Admin-managed on **Basic Information**, add the `:admin` scopes again, and re-authorize.
+- Confirm all seven scopes are added in the **Scopes** section of the app builder before authorizing.
 
 **Authorization blocked — "Only admins can install this app":**
 - Only a Zoom **admin** can authorize an Admin-managed app. Sign out and sign back in as an admin, then retry **Authenticate** on the Authorize tab.
@@ -309,6 +303,7 @@ The Zoom connector syncs the following from your Zoom account:
 - Confirm the authorizing admin can see the account's users (e.g., via Zoom Admin → User Management)
 - If users show up but no meetings, check that **Report API** access is enabled for your plan — Report APIs require Pro or higher
 - Initial sync only covers the **last 180 days**; older meetings are intentionally excluded
+- Zoom's Report API only returns meetings that had two or more unique participants. Meetings attended only by the host are not synced.
 
 **Transcripts missing:**
 - Only **AI Companion** transcripts are indexed. Meetings without AI Companion enabled will not have a transcript.
@@ -316,7 +311,7 @@ The Zoom connector syncs the following from your Zoom account:
 - If transcripts fail with Zoom error `3322`, the meeting simply has no transcript — this is expected, not an error
 
 **Sync stuck or slow:**
-- The Report API `GET /v2/report/meetings/{id}/participants` is a Heavy-rate endpoint (~10–20 req/s). For accounts with thousands of meetings, the initial 180-day backfill can take an hour or more.
+- The Report API endpoints `GET /v2/report/users/{userId}/meetings` and `GET /v2/report/meetings/{id}/participants` are Heavy-rate APIs (10 req/s on Pro, 40 req/s on Business and higher, with a daily cap of 30,000 requests on Pro and 60,000 on Business and higher). For accounts with thousands of meetings, the initial 180-day backfill can take an hour or more.
 - The connector processes meetings with a concurrency cap to stay under rate limits — this is intentional.
 
 <Warning>
@@ -326,6 +321,24 @@ The Zoom connector syncs the following from your Zoom account:
 </Accordion>
 
 </AccordionGroup>
+
+## Permissions
+
+Each meeting is visible in PipesHub only to the people Zoom lists for that meeting, matched to PipesHub accounts by email:
+
+| Person in Zoom | Access in PipesHub |
+|---|---|
+| **Host** | Owner |
+| **Alternative hosts** (from the meeting settings) | Read |
+| **Participants** (from Zoom's participant report) | Read |
+| **Invitees** (from the meeting settings) | Read |
+
+- A participant who joined without an email address (for example, an anonymous guest) gets no access from the participant report. They can still get access through another role in the table above, such as an invitee entry that matches their account.
+- A person whose Zoom email has no matching PipesHub account gets no access until an account with that email exists.
+- Other people in your organization can't find the meeting, even though the connector reads every user's meeting history. Admin scopes let PipesHub read all meetings; they don't widen who can see them.
+- If the participant report can't be read for a meeting, that meeting is still synced with the host, alternative hosts and invitees.
+
+---
 
 ## Data Sync Behavior
 
@@ -357,13 +370,13 @@ Every sync runs in this order:
 
 ### Rate-limit awareness
 
-- `GET /v2/report/meetings/{id}/participants` is Zoom's rate-limit bottleneck (Heavy-rate tier, ~10–20 req/s).
+- `GET /v2/report/meetings/{id}/participants` is Zoom's rate-limit bottleneck. Both report endpoints are Heavy-rate APIs (10 req/s on Pro, 40 req/s on Business and higher, with a daily cap of 30,000 requests on Pro and 60,000 on Business and higher).
 - The connector processes meetings with a concurrency cap to stay safely under the limit.
 - Throttled responses trigger exponential backoff; long-running syncs will continue across scheduled intervals.
 
 ### Transcripts
 
-- Transcripts are **not pre-cached** — they are fetched live when the record is opened in PipesHub.
+- Transcripts are **not stored** by the connector. They are fetched from Zoom when the record is indexed or opened in PipesHub.
 - Zoom error `3322` means the meeting has no transcript (expected for meetings without AI Companion).
 - Zoom errors `3001`/`3301` mean the meeting/transcript expired — silently skipped.
 
@@ -377,17 +390,17 @@ Every sync runs in this order:
 
 <AccordionGroup>
 
-<Accordion title="What's the difference between Zoom Connector and Zoom Toolset?">
+<Accordion title="What's the difference between Zoom Connector and Zoom Action?">
 
-| Aspect | Zoom Connector | Zoom Toolset |
+| Aspect | Zoom Connector | Zoom Action |
 |--------|----------------|--------------|
-| **Purpose** | Sync and index Zoom meetings, participants, recordings, and transcripts for search | Enable agents to schedule meetings, update recurring series, fetch transcripts on demand |
+| **Purpose** | Sync and index Zoom meetings, participants, recording links, and transcripts for search | Enable agents to schedule meetings, update recurring series, fetch transcripts on demand |
 | **Data Flow** | One-way (import data into PipesHub) | Two-way (read and write via API) |
 | **Zoom app type** | **Admin-managed** (single admin authorization) | **User-managed** (each user authorizes individually) |
 | **Scopes** | Admin-scoped (`*:admin`) | User-scoped |
 | **When to Use** | Query/search past meetings, find transcripts | Book meetings, cancel occurrences, pull transcripts in-conversation |
 
-**Example:** Use **Zoom Connector** to search past meeting transcripts across your organization. Use **Zoom Toolset** to let agents schedule meetings, reschedule a specific occurrence, or pull a transcript on demand.
+**Example:** Use **Zoom Connector** to search past meeting transcripts across your organization. Use **Zoom Action** to let agents schedule meetings, reschedule a specific occurrence, or pull a transcript on demand.
 
 </Accordion>
 
@@ -396,6 +409,7 @@ Every sync runs in this order:
 The connector syncs meeting history for **every user in the account**, not just the authorizing user. That requires admin-scoped APIs — specifically:
 
 - **List all users** in the account → `user:read:list_users:admin`
+- **Identify the admin** who authorized the app → `user:read:user:admin`
 - **Read meeting history** per user via the Report API → `report:read:user:admin`
 - **Fetch meeting participants** → `report:read:list_meeting_participants:admin`
 - **Meeting details and recording share URLs** across the account → `meeting:read:meeting:admin`, `cloud_recording:read:list_recording_files:admin`, `cloud_recording:read:meeting_transcript:admin`

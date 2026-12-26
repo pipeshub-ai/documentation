@@ -1,0 +1,43 @@
+---
+title: "Embedding throughput"
+description: "How indexing uses an embedding provider's rate limit, and what to change when it uses less than it could"
+icon: "gauge-high"
+---
+
+When an embedding model has a rate limit set (requests or tokens per minute), indexing keeps the provider busy up to that limit without going over it. Every indexing process shares the same limit, so adding workers does not raise the load on the provider beyond what you set.
+
+## What holds the rate below the limit
+
+While indexing runs, each process works out which of these is the bottleneck. When a process uses less than half of the limit because it holds too few records, it writes one line every five minutes (`embed_rate.bound_by_records`, with `limit_used_pct`) and shows the cause as `records` in its metrics:
+
+```text
+embed_rate.bound_by_records  limit_used_pct=31  window=91  in_flight_pct=34
+```
+
+| Bound by | What it means |
+| --- | --- |
+| `records` | The process has too few batches to send at once, so it uses less of the limit than it is allowed. Its slots are idle and it is not waiting on the provider. To use more of the limit, give the process more records at once: run more indexing workers or replicas, or index more records in parallel. A single small record cannot fill the limit however it is tuned. |
+| `rate` | The shared limit is the bottleneck. This is the intended state when the provider is fully used. |
+| `bytes` | The memory set aside for vectors in flight (`EMBEDDING_VECTOR_BUFFER_BYTES`) is too small for the batches the process needs. |
+| `window` | The process reached its cap on batches in flight (`EMBEDDING_INFLIGHT_PER_PROCESS`, 128 by default). |
+
+`docker-compose.yml` does not pass `EMBEDDING_VECTOR_BUFFER_BYTES` or `EMBEDDING_INFLIGHT_PER_PROCESS` to the container, so with Docker Compose set them in an override file. List that file in `.env` twice: in `PIPESHUB_COMPOSE_OVERRIDES` for the installer, and in `COMPOSE_FILE` for `docker compose` (for example `COMPOSE_FILE=docker-compose.yml:embedding.yml`). Leave them unset unless the metrics name `bytes` or `window`.
+
+## Metrics
+
+The indexing service serves these metrics on its operator metrics port (9091 unless `PIPESHUB_METRICS_PORT` is set, path `/metrics`). The port is off until `PIPESHUB_METRICS_ENABLED` is `true`:
+
+- **Helm:** on by default (`metrics.enabled`).
+- **Docker Compose:** off by default, and `docker-compose.yml` does not pass the variable. `docker-compose.monitoring.yml` turns it on, or set it with your own override file. The port is not published on the host, so scrape it from inside the container network.
+
+| Metric | What it shows |
+| --- | --- |
+| `pipeshub_embed_rate_limit_used_ratio` | The share of the limit in use, estimated for all indexing processes together. |
+| `pipeshub_embed_rate_bound` | One series per cause, with the label `by` (`rate`, `window`, `bytes` or `records`). `1` for the one that holds the rate down, `0` for the others. |
+| `pipeshub_embed_rate_supply_bound_total` | How often the `records` line was written. |
+
+Only a process that uses an embedding model with a rate limit serves them.
+
+## Batch size
+
+With a tokens-per-minute limit, indexing sends batches of up to half a second of the limit (85% of the limit is the target, so for 1,000,000 tokens per minute, half a second of 85% is about 7,000 tokens), instead of a fixed 50 documents. A model with a lower limit gets smaller batches.

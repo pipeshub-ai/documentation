@@ -227,6 +227,25 @@ https://www.googleapis.com/auth/gmail.readonly,https://www.googleapis.com/auth/d
    </div>
 
 
+### Shared mailboxes (mail delegation)
+
+Google Workspace has no separate shared-mailbox type. A team mailbox such as `helpdesk@` or `info@` is usually a normal user account whose mail is delegated to the people who handle it (Gmail **Settings** > **Accounts** > **Grant access to your account**, or delegation set up by an admin).
+
+The Gmail Workspace connector reads each mailbox's delegates on every sync:
+
+- Everyone who has **accepted** the delegation can search and open that mailbox's mail in PipesHub, along with its owner. If the mailbox is delegated to a Google group, the group's members get access.
+- A delegated mailbox is synced as long as one of its delegates uses PipesHub, even when nobody signs in to PipesHub with the mailbox's own account.
+- Pending invitations give no access. A delegate who is removed in Gmail loses access on the next sync.
+- If Google can't be reached for a mailbox's delegates, the mailbox keeps the access it had, and the sync reports the problem.
+- Use the [Mailboxes](#mailboxes) filter to sync only some mailboxes, for example only `helpdesk@` and `info@`.
+- Delegates get the mail and the files attached to it. A Google Drive file that a mail only links to stays with the mailbox's owner: open it in Google Drive if it is shared with you.
+- An admin can turn mail delegation off for an organizational unit. PipesHub reads each mailbox's list of delegates, not that setting: after turning it off, check that former delegates no longer find the mailbox's mail, or take the mailbox out of the [Mailboxes](#mailboxes) filter.
+- **Open in Gmail** opens your own mailbox, where a delegated mailbox's mail doesn't exist. Read it in PipesHub, or switch to the delegated account in Gmail and search for it there.
+
+<Note>
+  A Google Group used as a collaborative inbox is not a mailbox: Google provides no API to read the group's archive. Each member's own copy of a group message is synced with their mailbox and only they can see it. To make a team inbox searchable by the whole team, use a delegated account instead.
+</Note>
+
 ### Enable Service Account Key Creation
 
 If you encounter an error while creating the service account key due to organization policy constraints, follow these steps:
@@ -447,6 +466,9 @@ Sync filters control which emails are fetched from Gmail. Emails that don't sati
 
 ### Received Date
 Filters emails by when they were received. Accepts operators like `Last 365 days`, `Is after`, `Is before`, or `Is between` for a specific range. By default it syncs the last 90 days.
+
+### Mailboxes
+Gmail Workspace connector only. Picks the mailboxes to sync. Leave it empty to sync every mailbox. When you take a mailbox out of the filter, nobody can find or open its mail any more after the full sync that the change starts.
 
 ---
 

@@ -10,14 +10,14 @@ The figures on this page come from our load tests on a generated dataset. Your r
 
 ## The PostgreSQL-only stack
 
-A new install can keep every store in one PostgreSQL database: documents, the knowledge graph, vectors (pgvector), configuration, the message queue and the crawl scheduler. MongoDB, Qdrant, Redis, Neo4j and Kafka are not started at all. Run the installer from a repository checkout (Docker Compose 2.24.4 or later):
+A new install can keep every store in one PostgreSQL database: documents, the knowledge graph, vectors (pgvector), configuration, the message queue and the crawl scheduler. MongoDB, Qdrant, Redis, Neo4j and Kafka are not started at all. Run the installer from a repository checkout (Docker Compose 2.29.1 or later):
 
 ```bash
 cd deployment/docker-compose
 PIPESHUB_COMPOSE_OVERRIDES=docker-compose.postgres-only.yml ./install.sh
 ```
 
-The installer writes a random password for each service's database login into `.env`, including the login of the [metrics exporters](#monitoring), and saves the override so that `--stop`, `--upgrade` and `--uninstall` keep using it. The stack starts in this order: `postgres`, then `pgbouncer` (the connection pooler), then `pipeshub-migrate` (applies the database schema and must exit `0`), then the two maintenance workers `pipeshub-placement` and `pipeshub-fold`, and the app.
+The installer writes a random password for each service's database login into `.env`, including the login of the [metrics exporters](#monitoring), and saves the override so that `--stop`, `--upgrade` and `--uninstall` keep using it. The stack starts in this order: `postgres`, then `pgbouncer` (the connection pooler), then `pipeshub-migrate` (applies the database schema and must exit `0`), then the three maintenance workers `pipeshub-placement`, `pipeshub-fold` and `pipeshub-upkeep`, and the app.
 
 <Note>
 This stack is for **new** installs. An install that already runs MongoDB, Qdrant, Redis or Neo4j keeps them: the override copies no data. The [Compose PostgreSQL README](https://github.com/pipeshub-ai/pipeshub-ai/blob/main/deployment/docker-compose/postgres/README.md) describes every service and setting.
@@ -155,16 +155,16 @@ After the first copy, `VACUUM` makes the space of the rewritten rows reusable. A
 
     ```bash
     git fetch --tags
-    git checkout v1.3.0   # the release you upgrade to; on `latest`, check out main and git pull
+    git checkout v<version>   # the release you upgrade to; on `latest`, check out main and git pull
     ```
   </Step>
   <Step title="Upgrade">
     ```bash
     cd deployment/docker-compose
-    ./install.sh --upgrade --version 1.3.0   # the same release as the checkout
+    ./install.sh --upgrade --version <version>   # the same release as the checkout
     ```
 
-    `--version` sets `IMAGE_TAG` in `.env`, so the app image matches the checkout; a slim install uses the release's `-slim` tag (`1.3.0-slim`). Leave it out only when `.env` already names that release.
+    `--version` sets `IMAGE_TAG` in `.env`, so the app image matches the checkout; a slim install uses the release's `-slim` tag (`<version>-slim`). Leave it out only when `.env` already names that release.
 
     `pipeshub-migrate` runs before the app starts, and the app does not start unless it succeeds. It upgrades an existing schema in one transaction, after it builds the new indexes and columns online. Read its output with `docker logs pipeshub-ai-pipeshub-migrate-1`; when it fails, the output says what happened:
     - most failures roll the transaction back and remove the indexes and columns built for it, so the schema is as before;
@@ -263,6 +263,7 @@ Each rule has a `severity` label, `warning` or `critical`. The thresholds are st
 | `PostgresDeadlocksRising` (warning) | More than 5 deadlocks in 15 minutes |
 | `PostgresTxidWraparoundNear` (warning), `PostgresTxidWraparoundImminent` (critical) | A database is 1 billion / 1.5 billion transaction IDs past its oldest unfrozen row. Near 2.1 billion, PostgreSQL refuses writes |
 | `PostgresDeadTuplesHigh`, `PostgresAutovacuumRunningLong`, `PostgresAutovacuumOff` (warning) | A table keeps over 30 % dead rows for an hour, an autovacuum runs for over 6 hours, or autovacuum is off |
+| `PostgresSearchFoldBehind` (warning) | A search count table holds more than 1 million rows that are not added up yet, for 30 minutes. Keyword search gets slower as they pile up: check that `pipeshub-fold` is running |
 | `PostgresDatabaseGrowingFast` (warning) | A database over 1 GiB grew by more than half in a day |
 | `PgBackupMetricsMissing` (critical) | The `pg-backup` target has not answered a scrape for 15 minutes: the service is down, or backups are not set up |
 | `PgBackupTooOld` (warning at 1.5 times the schedule, critical at 3 times) | The newest full backup is older than `PG_BACKUP_FULL_DAYS` allows (label `schedule="full"`), or the newest backup of any type is older than `PG_BACKUP_INCR_HOURS` allows (`schedule="any"`) |

@@ -253,6 +253,16 @@ A clean shadow run and a clean `verify --incremental` are what the switch asks y
 
 The API logs `document store: postgres` when it starts. Sign in and check your data.
 
+### If the start is refused
+
+PipesHub records the stores an install runs on, and refuses to start on different ones. The move updates that record itself, so the start normally goes through. If it is refused all the same, the log prints a `PIPESHUB_STORES_CHANGE` code. After the move has reported `"stage": "done"`, add the code to `.env` and run the start command again:
+
+```bash
+PIPESHUB_STORES_CHANGE=<the code from the log>
+```
+
+The code accepts this one change and does nothing afterwards. Do not run the move again.
+
 ### MongoDB after the switch
 
 The switch retires MongoDB: an API process that still uses it with `DOC_STORE_FENCE=on` has its writes refused by the store fence. The switch also takes the built-in write roles on the API's database (`readWrite`, `dbOwner`) from every MongoDB user except the tool's own login, and grants `read` instead. The report lists what it did under `mongoAppWrites`:
@@ -289,6 +299,8 @@ Then remove `docker-compose.postgres-docstore.yml` from `PIPESHUB_COMPOSE_OVERRI
 docker compose -f docker-compose.yml up -d pipeshub-ai
 ```
 
+The rollback updates the store record too. If the start is refused with a code, see [If the start is refused](#if-the-start-is-refused).
+
 To move again later, empty the earlier copy first with `scripts/migrate-to-postgres.sh --reset`. Otherwise preflight refuses with `target_not_empty`.
 
 ## Other stores
@@ -299,8 +311,10 @@ PipesHub can also keep its configuration, message queue, graph and search vector
 |---|---|---|
 | `KV_STORE_TYPE` | `postgres` | Copy the configuration first with `python -m app.scripts.kv_redis_to_postgres` (in the PipesHub image, from `/app/python`, as the Node API's login: `PG_CORE_URL` set to it and `PG_RUNTIME_SERVICE=node`, with the services stopped). Try `--dry-run` first |
 | `MESSAGE_BROKER` | `postgres` | Messages still queued in Redis or Kafka are not moved. Switch when the queues are empty |
-| `DATA_STORE` | `postgres` | Not copied. A switch starts with an empty graph |
+| `DATA_STORE` | `postgres` | Not copied by this guide. A switch without a copy starts with an empty graph |
 | `VECTOR_DB_TYPE` | `pgvector` | Not copied. Records need indexing again |
+
+After you change `KV_STORE_TYPE`, `DATA_STORE` or `VECTOR_DB_TYPE` on an install that has data, the next start is refused and prints a `PIPESHUB_STORES_CHANGE` code. Set it only if you have moved the data, or accept starting without it.
 
 `PIPESHUB_STORE=postgres` sets `KV_STORE_TYPE`, `MESSAGE_BROKER` and related settings to `postgres` wherever they are not set. See [Environment variables](/deployment/environment-variables).
 
@@ -315,7 +329,7 @@ PipesHub can also keep its configuration, message queue, graph and search vector
   - published outbox events (messages already delivered) are history and are not copied;
   - empty collections the tool does not map are skipped.
 - When the API signs in with MongoDB's administrator login, MongoDB itself cannot refuse its writes after the switch; only the store fence does, in a process with `DOC_STORE_FENCE=on`. Give the API [a user of its own](#give-the-api-a-mongodb-user-of-its-own-recommended) to have both.
-- The Kubernetes chart does not set `DOC_STORE` yet. On Kubernetes, set the variables on the API's deployment yourself.
+- The Kubernetes chart sets `DOC_STORE` to `mongo` and runs no PostgreSQL server. On Kubernetes, bring your own PostgreSQL, run the tool as in [Without Docker Compose](#what-the-scripts-do-for-you), and set `DOC_STORE=postgres` and the PostgreSQL logins through `extraEnv`, which wins over the chart's value.
 
 ## Related
 

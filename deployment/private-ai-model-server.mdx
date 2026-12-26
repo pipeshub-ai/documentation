@@ -1,0 +1,148 @@
+---
+title: "Model server on its own machine"
+description: "Run the local chat model on a dedicated machine of your private network, and point PipesHub at it"
+icon: "network-wired"
+---
+
+A [Private AI mode](/ai-models/ai-modes) can run its chat model on a machine of its own, so the model gets every core and all the memory of that machine. PipesHub (the app, its databases, the embedding model, the reranker and OCR) runs on a second host of the same private network.
+
+For a single machine that runs everything, see [Private AI on CPU](/deployment/private-ai-cpu).
+
+For production, run `gpu_small` or `gpu_large` here. The `cpu` mode is a proof of concept for evaluation.
+
+## Topology
+
+```text
+  PipesHub host                                   Model machine
+  ┌──────────────────────────────┐               ┌──────────────────────────────────┐
+  │ install.sh --ai-mode cpu     │  HTTP + key   │ install-model-server.sh --mode … │
+  │   --model-url http://<ip>:8080/v1 ──────────▶ │ llama.cpp on <private ip>:8080   │
+  │   --model-key-file <key>     │  private LAN  │ (pinned image, key, health check) │
+  └──────────────────────────────┘               └──────────────────────────────────┘
+```
+
+| Port | On | Reachable from | What |
+|---|---|---|---|
+| `8080` (`--port`) | The model machine's private address | The PipesHub host only | OpenAI-compatible API (`/v1/chat/completions`, `/v1/models`, `/props`, `/health`) |
+
+Nothing on the model machine is reachable from the internet. Once the image and the model are downloaded, the model machine needs no outbound access.
+
+## Set up the model machine
+
+<Note>
+Private AI modes need a PipesHub release newer than v1.3.0. Until one is published, install from a clone of the [repository](https://github.com/pipeshub-ai/pipeshub-ai) and add `--build`, so the app image is built from that clone: `./install.sh --build --ai-mode <mode> --model-url ...` on the PipesHub host. The one-command installer and the published image do not have the modes yet.
+</Note>
+
+The model machine needs Docker, `curl` and `python3`, and a clone of the [pipeshub-ai repository](https://github.com/pipeshub-ai/pipeshub-ai). The model download asks for a Hugging Face read token from an account that accepted the Gemma terms (`export HF_TOKEN=<your token>`). With sudo, keep it in the environment: `sudo --preserve-env=HF_TOKEN ./install-model-server.sh --mode <mode>`.
+
+For `gpu_small` and `gpu_large`, the machine also needs, on Linux, the NVIDIA driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) registered with Docker (`sudo nvidia-ctk runtime configure --runtime=docker`, then restart Docker). Check that a container sees the GPU before you run the script:
+
+```bash
+docker run --rm --gpus all ubuntu nvidia-smi
+```
+
+```bash
+cd pipeshub-ai/deployment/model-server
+./install-model-server.sh --mode cpu      # or gpu_small, gpu_large; optional --bind <private ip> --port <n>
+```
+
+| Mode | Model | Conversations × context | Notes |
+|---|---|---|---|
+| `cpu` | Gemma 4 E4B, 4-bit (5.2 GB) | 2 × 8K | llama.cpp on every core of the machine |
+| `gpu_small` | Gemma 4 26B-A4B, 4-bit (14.4 GB) | 4 × 16K | llama.cpp with CUDA, every layer on the GPU |
+| `gpu_large` | Gemma 4 26B-A4B, 4-bit | 8 × 32K | As above; needs the GPU memory for eight 32K conversations |
+
+The script:
+
+- refuses a `--bind` address that is not private (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7`). A public, wildcard (`0.0.0.0`), loopback or link-local address is refused. Without `--bind`, it takes the machine's first private IPv4 address;
+- generates the API key once into `secrets/api-key`, and keeps it on later runs. Run as root, the file belongs to the server's own user, mode `0600`. Otherwise it is yours, mode `0640`, readable by your primary group or by `MODEL_SERVER_GID`. The script refuses a group that anyone else is in (or `users`, `staff` and the like): re-run it with sudo, or set `MODEL_SERVER_GID` to a group only you are in;
+- writes `.env` (mode `0600`) with the mode's settings, downloads the model and checks its pinned SHA-256, starts the server and waits for its health check;
+- prints the URL and the path of the key file, never the key itself.
+
+## Point PipesHub at it
+
+Copy the key file to the PipesHub host over a private channel, for example with `scp`. Then, on the PipesHub host, from a clone of the repository:
+
+```bash
+./install.sh --build --ai-mode cpu --model-url http://<private ip>:8080/v1 --model-key-file /path/to/api-key
+```
+
+`--build` is needed until a release newer than v1.3.0 is published, and is saved in `.env` for later runs. With such a release you can leave it out, or use the one-command installer with the other flags after `bash -s --`.
+
+This URL is plain HTTP: the key and the conversations cross the private network unencrypted. To encrypt them, set up [TLS](/deployment/private-ai-model-server#tls) first and use its `https://` URL here.
+
+Use the same mode on both machines. The installer:
+
+- refuses a URL whose host is not private: an address, or a name that resolves to one. It also refuses a URL with a user name or password, a backslash or percent-encoding, and an IPv4 address not written as four plain decimal numbers. It checks this before it writes anything;
+- saves the key in `.env` (mode `0600`) as `LOCAL_LLM_API_KEY`. The app sends that key to that URL only;
+- starts no model server on the PipesHub host.
+
+The app checks the address again on every connection: a name that later resolves to a public address is refused when it is dialled, and nothing is sent.
+
+Then add the model in **Workspace settings** → **AI models** as an **OpenAI Compatible** model with **Endpoint URL** set to the same URL, and turn on **Runs on this network (local)**. Any text works as the API key in the form: PipesHub sends the real one. See [Add the chat model](/deployment/private-ai-cpu#add-the-chat-model).
+
+<Note>
+`--ai-mode gpu_small` and `--ai-mode gpu_large` without `--model-url` hold the deployment to that mode and start no model server. Add your own GPU model server (vLLM or llama.cpp) on your network in **AI models**, marked local.
+</Note>
+
+## Firewall
+
+Only the PipesHub host should reach the model port. On Linux, Docker publishes the port through its own rules, ahead of `ufw` and `firewalld`, so a `ufw deny` does not block it. The bind address limits which interface listens, not who connects: any host on that private network can reach it. Add the rule to Docker's `DOCKER-USER` chain, which Docker checks before its own rules (with the iptables backend, Docker's default):
+
+```bash
+# Drops new connections to the model port from any address but the PipesHub host's; use your --port for 8080.
+sudo iptables -I DOCKER-USER -p tcp -m conntrack --ctorigdstport 8080 --ctdir ORIGINAL \
+  ! -s <PipesHub host ip> -j DROP
+```
+
+`--ctorigdstport` matches the published port (Docker has rewritten the destination by then), and `--ctdir ORIGINAL` leaves the server's replies alone. The rule is lost on reboot: save it with your distribution's tool, for example `sudo netfilter-persistent save` on Debian and Ubuntu. With Docker's nftables firewall backend, which has no `DOCKER-USER` chain, enforce the rule in front of the machine instead: a network firewall, or the security group of a cloud VM. On a cloud VM, restrict the port to the PipesHub host in its security group in any case. The API key still protects every request. See Docker's [packet filtering and firewalls](https://docs.docker.com/engine/network/packet-filtering-firewalls/).
+
+## Rotate the key
+
+1. On the model machine: `rm secrets/api-key && ./install-model-server.sh --mode <mode>` (with `sudo` before both commands if you set it up with sudo). A new key is written and the server restarts with it.
+2. Copy the new key to the PipesHub host and run `./install.sh --ai-mode <mode> --model-url <url> --model-key-file <new key>`. The installer restarts the app with the new key.
+
+Chat and indexing calls fail with `401` between the two steps.
+
+## TLS
+
+The server speaks plain HTTP on the private network. To encrypt that traffic:
+
+1. Put a reverse proxy on the model machine (Caddy or Nginx, for example) that terminates TLS with a certificate from your internal certificate authority, listens on the private address, and forwards to the server on `127.0.0.1`.
+2. Bind the server to loopback behind the proxy: in the model server's `docker-compose.yml`, change `ports` to `"127.0.0.1:${PORT:-8080}:8080"`. Then run `./install-model-server.sh --mode <mode>` again in `deployment/model-server`: it recreates the server on the new port and waits for its health check on `127.0.0.1`.
+3. From the PipesHub host, check that the proxy reaches the server: `curl --cacert /path/to/internal-ca.pem https://<private ip or private name>:<port>/health` answers `{"status":"ok"}`. A private name here is a single-label name or one ending in `.internal`, `.lan`, `.local` or `.home.arpa`: PipesHub does not count other names as local, even when they resolve to a private address. Otherwise use the private IP address, with that address in the certificate.
+4. The app calls the model from inside the `pipeshub-ai` container, which does not see the host's trust store. Give it a CA bundle that holds the usual public roots and your certificate authority, and point `SSL_CERT_FILE` at it. The bundle replaces the app's built-in roots, so without the public roots, calls to cloud providers stop verifying. On the PipesHub host, in `deployment/docker-compose` (or `./pipeshub` with the one-command installer):
+
+```bash
+# The host's public roots: /etc/ssl/certs/ca-certificates.crt on Debian and Ubuntu,
+# /etc/pki/tls/certs/ca-bundle.crt on RHEL and its relatives.
+cat /etc/ssl/certs/ca-certificates.crt /path/to/internal-ca.pem > ca-bundle.pem
+cat > ca.override.yml <<'EOF'
+services:
+  pipeshub-ai:
+    volumes:
+      - ./ca-bundle.pem:/etc/pipeshub/ca-bundle.pem:ro
+    environment:
+      - SSL_CERT_FILE=/etc/pipeshub/ca-bundle.pem
+EOF
+PIPESHUB_COMPOSE_OVERRIDES="$PWD/ca.override.yml" ./install.sh --build --ai-mode <mode> \
+  --model-url https://<private ip or private name>:<port>/v1 --model-key-file /path/to/api-key
+```
+
+The installer saves the override in `.env`, so later runs keep it. Rebuild `ca-bundle.pem` when your certificate authority or the host's roots change. Keep certificate verification on: fix the bundle rather than switch back to `http://`. In **AI models**, set the model's **Endpoint URL** to the same `https://` URL.
+
+The proxy's address must still be private: the rule is the same for HTTPS.
+
+## Operating it
+
+- Logs and status: `docker compose ps` and `docker compose logs -f` in `deployment/model-server`.
+- To change the number of conversations served at once, the context or the threads, edit `.env` and run `docker compose up -d`. Each conversation slot costs memory. A later run of `install-model-server.sh`, a key rotation included, writes the mode's slots, context and threads again: make those edits again after it.
+- The server's flags keep conversations' cached prompts apart: no prompt cache in host memory, no cache of idle slots, no context shifting, one cache buffer per slot, and no `/slots` endpoint. Do not add `--slot-save-path`, `--props`, `-lv` or `--swa-full`.
+- The weights stay in memory: they load into the server's own memory, not a mapped file, and the server gets no swap (its swap limit equals `MEMORY_LIMIT`). Every token reads all the weights, so swapped-out weights slow an answer to a crawl. Keep `MEMORY_LIMIT` above the model plus its cache; past it the server is restarted, not swapped.
+
+## Related
+
+- [AI modes](/ai-models/ai-modes)
+- [Private AI on CPU](/deployment/private-ai-cpu)
+- [Offline and air-gapped models](/deployment/private-ai-offline)
+- [Private AI troubleshooting](/deployment/private-ai-troubleshooting)

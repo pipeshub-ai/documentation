@@ -19,7 +19,10 @@ PipesHub 1.0 migrates the graph database one way, changes some defaults and remo
     If `.env` or your Helm values set `MCP_SCOPES` explicitly, add `code:read`. Without it, first-run setup stops with "Scopes not allowed for this app: code:read". If you never set it, do nothing.
   </Step>
   <Step title="Kafka on a managed cluster">
-    Classification and entity extraction now use two new topics, `pipeline.classify` and `pipeline.entities`. The indexing service creates them at startup. If its Kafka user may not create topics, or your cluster needs more replicas, create them before upgrading. The Kafka container in Docker Compose needs nothing.
+    Classification and entity extraction now use two new topics, `pipeline.classify` and `pipeline.entities`. The indexing service creates them at startup. If its Kafka user may not create topics, or your cluster needs more replicas, create them before upgrading. The Kafka container in Docker Compose needs nothing. See [Kafka topics for classification and named entities](/system-overview/external-services#kafka-topics-for-classification-and-named-entities).
+  </Step>
+  <Step title="Separate Extraction service">
+    If the Extraction service runs as its own deployment, upgrade it with or before the indexing service. Otherwise a record classified during a model outage is recorded as `SKIPPED`.
   </Step>
   <Step title="Helm: set a Qdrant API key">
     The chart no longer has a default `qdrant.apiKey` and will not render without one. `arango.auth.rootPassword` may not be `root`. See [Kubernetes (Helm)](/deployment/kubernetes#required-secrets).
@@ -76,6 +79,15 @@ docker compose -p pipeshub-ai logs -f pipeshub-ai
 ## After you upgrade
 
 - **Run a full sync of each connector.** It writes access rules the old graph did not record.
+- **Classify the records 0.10 left unfinished.** Records left with `extractionStatus` `IN_PROGRESS` (the service stopped while classifying them) or `NOT_STARTED` (`DEFER_EXTRACTION=true`) are not picked up on their own. Run this once for each connector and knowledge base, with the knowledge base's ID as `$CONNECTOR_ID`. It reindexes those records in full. A connector that is turned off answers `409`, so turn it on first:
+
+  ```bash
+  curl -X POST "$PIPESHUB_URL/api/v1/connectors/$CONNECTOR_ID/reindex" \
+    -H "Authorization: Bearer $TOKEN" \
+    -H "Content-Type: application/json" \
+    -d '{"stages": ["classify"], "statusFilters": ["IN_PROGRESS", "NOT_STARTED"]}'
+  ```
+
 - **Review Collection roles.** `ORGANIZER` and `FILEORGANIZER` are now read as `READER`. Give `WRITER` to people who must still create folders or delete files.
 - **Review grants inside Collections.** A grant on a record no longer opens it for someone who has no access to its Collection.
 - **Check saved agents.** An agent whose knowledge source lists specific record groups or records now searches only those. To search the whole source again, select the whole source in the agent builder. An agent whose source filters cannot be read is not searched until you save it again.
@@ -97,7 +109,7 @@ These stay off: `HIGH_ACCURACY_MODE` and the experimental knowledge-base push. S
 
 ## Removed
 
-- `DEFER_EXTRACTION`. It did nothing.
+- `DEFER_EXTRACTION`. Drop it from custom Compose files.
 - `SAML_SP_ENTITY_ID` had no effect in 1.0. SAML sign-in uses it again, with a license key: it sets the entity ID your identity provider expects, and `FRONTEND_PUBLIC_URL` is used when it is not set.
 - The **Container Permission Filter** Labs setting.
 - Some API routes. `POST /connectors/:connectorId/filters` is deprecated in favour of `PUT /connectors/:connectorId/config/filters-sync`. See the [release notes](/changelog/platform/1.0.0) for the full list.

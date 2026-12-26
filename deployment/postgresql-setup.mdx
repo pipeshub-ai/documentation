@@ -84,7 +84,11 @@ You need:
 
 ## Switch a store on
 
-Set the variable in the environment of every PipesHub process, then restart. Do these one at a time and check each (see [Check that it works](#check-that-it-works)). With Docker Compose, use the PostgreSQL-only override instead, which sets all of them at once; see [Docker Compose](#docker-compose).
+Set the variable in the environment of every PipesHub process before the first start, or restart after you change it. Do these one at a time and check each (see [Check that it works](#check-that-it-works)). With Docker Compose, use the PostgreSQL-only override instead, which sets all of them at once; see [Docker Compose](#docker-compose).
+
+<Warning>
+An install that already holds an organization records its stores on its data volume. If you change one of `DOC_STORE`, `DATA_STORE`, `VECTOR_DB_TYPE` or `KV_STORE_TYPE` afterwards, PipesHub stops at the next start instead of opening an empty store, and prints a code. Put the setting back. Only if you have already moved the data yourself, set `PIPESHUB_STORES_CHANGE` to that code and start again. The code accepts that one change and copies nothing.
+</Warning>
 
 ### Configuration, messages and shared state
 
@@ -138,10 +142,12 @@ The graph lives in the `graph` schema. Each process uses its `PG_CORE_URL` login
 
 For a new install, the shipped Compose files can run every store on PostgreSQL:
 
-- From a repository checkout, run `PIPESHUB_COMPOSE_OVERRIDES=docker-compose.postgres-only.yml ./install.sh` in `deployment/docker-compose`. It starts PostgreSQL (with pgvector) and PgBouncer, creates the roles, generates their passwords, runs the schema job, and starts the vector partition and count workers. The app container gets `DOC_STORE=postgres`, `DATA_STORE=postgres`, `VECTOR_DB_TYPE=pgvector`, `KV_STORE_TYPE=postgres`, `MESSAGE_BROKER=postgres`, `REDIS_MODE=postgres`, `CRAWL_SCHEDULER=postgres` and a login for each process. MongoDB, Qdrant, Redis, Neo4j, ArangoDB, etcd and Kafka are removed from the project. It needs Docker Compose v2.24.4 or later.
+- From a repository checkout, run `PIPESHUB_COMPOSE_OVERRIDES=docker-compose.postgres-only.yml ./install.sh` in `deployment/docker-compose`. It starts PostgreSQL (with pgvector) and PgBouncer, creates the roles, generates their passwords, runs the schema job, and starts the maintenance workers (vector partitions, counts and clean-up). The app container gets `DOC_STORE=postgres`, `DATA_STORE=postgres`, `VECTOR_DB_TYPE=pgvector`, `KV_STORE_TYPE=postgres`, `MESSAGE_BROKER=postgres`, `REDIS_MODE=postgres`, `CRAWL_SCHEDULER=postgres` and a login for each process. MongoDB, Qdrant, Redis, Neo4j, ArangoDB, etcd and Kafka are removed from the project. It needs Docker Compose v2.29.1 or later.
 - It does not copy data from an install that already runs those stores. Keep such an install on its stores.
 - See the [Compose PostgreSQL README](https://github.com/pipeshub-ai/pipeshub-ai/blob/main/deployment/docker-compose/postgres/README.md) for the start order and for running it by hand.
 
 Use the per-variable settings above for installs that do not use the shipped Compose files.
 
-There is no Helm chart option yet.
+## Kubernetes
+
+The Helm chart does not run a PostgreSQL server, and it always sets `DATA_STORE` to Neo4j or ArangoDB, so a chart install cannot run on PostgreSQL alone.

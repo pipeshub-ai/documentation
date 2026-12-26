@@ -368,6 +368,8 @@ retrieved, so narrowing scope also shortens sync time.
 | **Modified Date** | Date range | Only sync work items and merge requests last modified in this window (GitLab only) |
 | **Created Date** | Date range | Only sync work items and merge requests created in this window (GitLab only) |
 | **Exclude Paths** | List | Paths to leave out of code sync, gitignore-style: `docs/`, `**/fixtures/**`, `*.snap`. Adds to the built-in exclusions in *What is excluded from code sync*; it can't bring those back |
+| **Include Paths** | List | Sync only these paths of the project: `group/project:chrome/`, `group/project:base/allocator`, `group/project:components/*/content`. See *Pin a tag or commit and sync chosen paths* |
+| **Pinned Revisions** | List | Sync the project at a fixed tag or commit instead of its branch: `group/project@v1.2.0`, or `group/project@<40-character commit id>`. See *Pin a tag or commit and sync chosen paths* |
 
 <Frame>
   <img className="block dark:hidden" src="/images/connectors/gitlab/ph-gitlab-sync-filters.png" alt="GitLab sync filters with the Add filter menu open" />
@@ -383,7 +385,50 @@ records are kept; the connector does not fall back to the default branch. Changi
 re-walks the whole repository on the next sync.
 
 The date filters apply to **work items and merge requests only**. Code files are always synced from
-the current state of the synced branch, so a date filter does not narrow them.
+the current state of the synced branch, or from the pinned tag or commit if the project has a pin
+(see below), so a date filter does not narrow them.
+
+##### Pin a tag or commit and sync chosen paths
+
+For a very large monorepo you can freeze the code at a release and index only the folders you
+need. **Pinned Revisions** takes one entry per project, **Include Paths** as many as you need. Write
+the project's full path in each entry (`group/project`, or `group/subgroup/project`). When you
+save, PipesHub looks each project up and stores its id next to the path, so a rename or transfer
+keeps the entry. You must have signed in to the connector before you can save an entry, because the
+project is looked up on save.
+
+**Pinned Revisions**
+
+- `group/project@v1.2.0` syncs the project at the commit tag `v1.2.0` names.
+- `group/project@<40-character commit id>` syncs that commit. The commit has to be on the
+  project's default branch. To pin a commit that is on another branch or tag, add it:
+  `group/project@<commit>~release/1.2`. A commit that only exists in a fork, or
+  was force-pushed away, is not accepted.
+- An abbreviated commit id is accepted when you save, but the next sync refuses it and reports
+  that a 40-character id is needed. Write the full id.
+- Projects without an entry follow their branch. The pin wins over the **Branch** filter.
+- Moving the pin (a different tag or commit, or the same tag pushed to a new commit) syncs only
+  what differs between the two commits. Removing the pin goes back to the branch the same way.
+  If the project also has Include Paths or Exclude Paths, a moved pin is one full listing of the
+  new commit instead.
+
+**Include Paths**
+
+- `group/project:chrome/` syncs only `chrome/` and everything below it. A path is matched from the
+  project's root, whole; `*` matches within one folder and `**` across folders.
+- Several entries for one project add up. Projects without an entry are synced in full.
+- **Exclude Paths**, credential files and the built-in exclusions still apply inside an included
+  path. A file removed by any of them is not synced, whatever Include Paths says.
+- Changing the include list runs one full sync, which removes the records of files that are no
+  longer included.
+
+If a pin cannot be applied (the tag was deleted, the commit is no longer on its branch, or GitLab
+could not be read), the sync for that project is reported as **incomplete**. Nothing is removed,
+the code records stay as they were, and the connector does not fall back to the branch. If an
+Include Paths entry selects no file of the project, or the Include and Exclude entries together
+leave no file (files the built-in exclusions drop do not count as selected), the sync is incomplete in the same way and nothing is removed.
+
+Only the **in** operator is available for both filters.
 
 #### Indexing Filters
 
@@ -488,7 +533,11 @@ filter (one project per connector instance):
 - Only one branch is synced: the one chosen in the **Branch** filter, or the default branch when
   none is chosen. If the chosen branch was deleted, code sync stops until you pick another
 - Check that the files aren't covered by the **Exclude Paths** filter or the built-in exclusions
-  (see *What is excluded from code sync*)
+  (see *What is excluded from code sync*), and that **Include Paths** has no entry for the
+  project that leaves them out
+- If **Pinned Revisions** has an entry for the project, the code is the pinned tag or commit, not
+  the branch. A sync reported as incomplete with a pin message means the tag or commit could not
+  be found; the existing records are kept until the pin is fixed
 - Test files are synced but not indexed unless **Index Test Files** is on
 - Source and text files above 5 MB still appear as records, marked **File Type Not Supported**
   with the file's size as the reason; their contents are not indexed (see *How each file is
@@ -506,6 +555,14 @@ filter (one project per connector instance):
 - Verify the **GitLab Instance URL** is the base host with no trailing slash and no path
 - Confirm the OAuth application was created on that instance, not on gitlab.com
 - Check that the instance is reachable from the PipesHub deployment
+
+**Sync or indexing pauses for a while:**
+- GitLab limits how many requests an account can make in a time window (on gitlab.com, the
+  limit is per user). When GitLab answers that none are left, the sync waits for the window to
+  reset instead of failing, and indexing stops asking GitLab for files until then. Both carry on
+  by themselves. Opening a file in PipesHub is never held back by this
+- Every connector that uses the same GitLab account shares that account's limit. If it happens
+  often, give busy projects' connectors an account (or a personal access token's owner) of their own
 
 **An admin or auditor account returns no projects:**
 - EE auditor accounts hit a documented GitLab limitation where listing endpoints return nothing.
@@ -537,7 +594,7 @@ Every sync run executes the same ordered cycle:
 | 1 | **User sync** | Resolve GitLab users of the in-scope groups and projects and match them to PipesHub accounts by email |
 | 2 | **Project sync** | Discover projects, create the group → project → container hierarchy, and apply per-member permissions |
 | 3 | **Content sync** | For each project, sync work items, merge requests, and the code repository |
-| 4 | **Timestamp backfill** | A background pass fills in authoritative commit timestamps for code files after the main sync completes |
+| 4 | **Timestamp backfill** | A background pass fills in each code file's created and last-modified dates from the project's commit history after the main sync completes |
 
 ### Full Sync vs Incremental Sync
 
@@ -569,6 +626,12 @@ The connector automatically determines whether to perform a full or incremental 
    created above them
 3. **Permission assignment**: Member access levels are translated into per-container permissions
    (see *Permission handling* below)
+4. **Project features**: If the repository, issues, or merge requests feature is turned off in the
+   project's GitLab settings, what PipesHub synced from that part is removed in the same run (to
+   the trash, like any other deletion in GitLab) and the admin gets a notification. Turning the
+   feature back on syncs that part again from the start. A part that is on but can't be read (for
+   example, GitLab refuses the listing) keeps its records, and the sync reports the problem on
+   every run until it is fixed
 
 Containers are keyed on the project's **numeric GitLab ID**, not its path. Renaming or moving a
 project between groups therefore does not orphan its records or reset its sync checkpoint.
@@ -579,9 +642,28 @@ Code sync tracks the branch chosen in the **Branch** filter, or the project's **
 when none is chosen, and is checkpointed on the branch's current commit SHA. If the synced branch
 changes, the next sync walks the whole tree.
 
+PipesHub reads the code with git over HTTPS, with the connector's own credentials, so a project
+without **Include Paths** entries costs a handful of requests instead of one per file:
+
+- The file list comes from a fetch of the commit's folders and file names only, without file
+  contents
+- File contents for indexing come in one fetch per project that leaves out files over the
+  indexing size limit, so those are never downloaded. A project with **Include Paths** entries skips
+  this fetch, because it would download the rest of the project too: each chosen file is read through
+  the GitLab API when it is indexed, one request per file
+- Created and last-modified dates come from the project's commit history. The created date is
+  the first commit at the file's current path: for a file that was renamed or moved, that is the
+  date of the rename
+- Opening a file in PipesHub always reads it from GitLab, so you see its current content
+
+If git can't be used for a project (for example, the instance refuses git over HTTPS, or the
+credentials can read the API but not the repository with git), the connector uses the GitLab API
+for that project instead. Nothing needs to be configured, and the records are the same either way.
+
 **Full sync** (first run, or when the delta cannot be trusted):
 
-1. Walks the entire repository tree, paginating through it
+1. Walks the entire repository tree. On a very large project, the walk saves its place and the
+   next run continues from there
 2. Creates a folder record for each directory and a code file record for each file, with the
    file's language detected from its path
 3. Prunes records for files that no longer exist in the tree

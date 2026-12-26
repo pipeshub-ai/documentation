@@ -391,10 +391,11 @@ the current state of the synced branch, or from the pinned tag or commit if the 
 ##### Pin a tag or commit and sync chosen paths
 
 For a very large monorepo you can freeze the code at a release and index only the folders you
-need. Both filters take one entry per project, written with the project's full path
-(`group/project`, or `group/subgroup/project`). When you save, PipesHub looks each project up and
-stores its id next to the path, so a rename or transfer keeps the entry. You must have signed in
-to the connector before you can save an entry, because the project is looked up on save.
+need. **Pinned Revisions** takes one entry per project, **Include Paths** as many as you need. Write
+the project's full path in each entry (`group/project`, or `group/subgroup/project`). When you
+save, PipesHub looks each project up and stores its id next to the path, so a rename or transfer
+keeps the entry. You must have signed in to the connector before you can save an entry, because the
+project is looked up on save.
 
 **Pinned Revisions**
 
@@ -642,12 +643,14 @@ when none is chosen, and is checkpointed on the branch's current commit SHA. If 
 changes, the next sync walks the whole tree.
 
 PipesHub reads the code with git over HTTPS, with the connector's own credentials, so a project
-costs a handful of requests instead of one per file:
+without **Include Paths** entries costs a handful of requests instead of one per file:
 
 - The file list comes from a fetch of the commit's folders and file names only, without file
   contents
 - File contents for indexing come in one fetch per project that leaves out files over the
-  indexing size limit, so those are never downloaded
+  indexing size limit, so those are never downloaded. A project with **Include Paths** entries skips
+  this fetch, because it would download the rest of the project too: each chosen file is read through
+  the GitLab API when it is indexed, one request per file
 - Created and last-modified dates come from the project's commit history. The created date is
   the first commit at the file's current path: for a file that was renamed or moved, that is the
   date of the rename

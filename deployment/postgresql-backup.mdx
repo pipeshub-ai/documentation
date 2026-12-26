@@ -20,7 +20,7 @@ The backup is a physical copy of the PostgreSQL server plus its write-ahead log 
 Files you upload are stored outside PostgreSQL (local disk, S3 or Azure Blob, depending on your storage settings), and so is `.env`.
 
 <Warning>
-A PostgreSQL restore brings back only what is in PostgreSQL. Neo4j, Qdrant and Redis are not restored with it, and they have no point-in-time restore. Back them up, with `.env` and your files, as described in [Backup and restore](/deployment/backup-restore). To bring a whole install back, restore those volumes from that backup and restore PostgreSQL to the moment the backup was taken (when you stopped PipesHub for it), so every store shows the same moment.
+A PostgreSQL restore brings back only what is in PostgreSQL. Neo4j, Qdrant and Redis are not restored with it, and they have no point-in-time restore. Back them up, with `.env` and your files, as described in [Back up the other stores with a mark](#back-up-the-other-stores-with-a-mark), so that you can bring every store back to the same moment.
 </Warning>
 
 ## Turn backups on
@@ -60,7 +60,7 @@ A PostgreSQL restore brings back only what is in PostgreSQL. Neo4j, Qdrant and R
     PGBACKREST_REPO1_CIPHER_PASS=<a long random passphrase>
     ```
 
-    <Warning>Without the passphrase, nothing can be restored. Keep a copy of `pgbackrest.env` (passphrase and repository credentials) somewhere secure apart from both this machine and the repository, for example in a password manager; the [regular backup](/deployment/backup-restore) also copies it.</Warning>
+    <Warning>Without the passphrase, nothing can be restored. Keep a copy of `pgbackrest.env` (passphrase and repository credentials) somewhere secure apart from both this machine and the repository, for example in a password manager; `scripts/pipeshub-backup.sh` also copies it.</Warning>
   </Step>
   <Step title="Add the backup file to the stack">
     Every Compose command and the restore script must see the same Compose files, project and profiles as your stack. Without `install.sh`, set them once as three lines in `.env` (so a new shell sees them too). Keep the files and profiles your stack already uses, and add `docker-compose.postgres-backup.yml` to the files:
@@ -83,7 +83,7 @@ A PostgreSQL restore brings back only what is in PostgreSQL. Neo4j, Qdrant and R
     ./install.sh --no-pull
     ```
 
-    The commands on this page and on [Backup and restore](/deployment/backup-restore) use `scripts/pipeshub-compose.sh`, which is `docker compose` with your stack's files from any shell: `COMPOSE_FILE` when it is set (in the shell or in `.env`), otherwise `docker-compose.yml` plus the installer's saved `PIPESHUB_COMPOSE_OVERRIDES`. `scripts/pg-restore.sh` uses it too.
+    The commands on this page use `scripts/pipeshub-compose.sh`, which is `docker compose` with your stack's files from any shell: `COMPOSE_FILE` when it is set (in the shell or in `.env`), otherwise `docker-compose.yml` plus the installer's saved `PIPESHUB_COMPOSE_OVERRIDES`. `scripts/pg-restore.sh` uses it too.
 
     PostgreSQL restarts once to turn on WAL archiving. A new `pg-backup` service then takes the first full backup.
   </Step>
@@ -142,7 +142,7 @@ Each gap is held on its own, with its own backup. Old backups are expired only w
 
 If nobody clears it, the hold is released after 14 days (`PG_BACKUP_GAP_HOLD_DAYS` in `pgbackrest.env`), with a loud line in the `pg-backup` log, so the storage cannot grow until backups fail. From then on the backup before the gap is expired like any other.
 
-A time target works only for a time with a later commit before the gap: recovery stops at the first transaction committed after the time you give, so a time just before the gap ends with `recovery ended before configured recovery target was reached`. The script then shows that log line.
+A time target works only for a time with a later commit before the gap, because recovery stops at the first transaction committed after the time you give. For a time it cannot reach, the script stops before it restores anything, with exit code `4`, and names the last commit it can reach and the command that restores up to it.
 
 To ride out longer outages, raise the cap in `pgbackrest.env` if the disk has room, for example `PGBACKREST_ARCHIVE_PUSH_QUEUE_MAX=20GiB`. Set it empty (`PGBACKREST_ARCHIVE_PUSH_QUEUE_MAX=`) for no cap; the disk can then fill up.
 
@@ -164,7 +164,7 @@ This restores into a new Docker volume and starts it as a separate PostgreSQL se
 docker exec -it <name> psql -h /tmp -U postgres -d pipeshub
 ```
 
-The script waits until the copy is ready for writes. If recovery cannot reach the moment you gave, it stops and prints the copy's log: for example when a setting such as `max_locks_per_transaction` was raised after the backup (restart the copy with it raised), or after `PG_RESTORE_WAIT_SECS` (6 hours by default).
+The script waits until the copy is ready for writes. Before it restores, it checks that the archived changes reach the moment you gave, and stops with exit code `4` if they do not. If recovery stops or pauses later, it prints the copy's log: for example when a setting such as `max_locks_per_transaction` was raised after the backup (restart the copy with it raised), or after `PG_RESTORE_WAIT_SECS` (6 hours by default).
 
 The copy gets the backup service's memory (`PG_BACKUP_MEMORY_LIMIT`, 1 GB by default); raise it before restoring a large database you want to query heavily. Remove the copy when you are done: `docker rm -f <name> && docker volume rm <name>`.
 
@@ -181,25 +181,66 @@ PostgreSQL replays the archived WAL up to the moment you gave, then opens for wr
 
 <Warning>Everything written after that moment is removed from the live database. If you are not sure of the time, restore into a separate copy first and check it.</Warning>
 
-### Mark each regular backup in PostgreSQL
+### Back up the other stores with a mark
 
-To bring PostgreSQL back to exactly the moment of a [regular backup](/deployment/backup-restore) of the other stores, that backup marks the moment in the WAL first: with the application stopped, so nothing writes from then on, it saves the WAL location into the backup directory as `pg-restore-point.txt`, makes a restore point, and lets `pgbackrest check` archive it (the commands are in its Back up step, and run only when `pgbackrest.env` exists; the file appears only when all of them succeeded).
+To bring the whole install back, PostgreSQL and the other stores must show the same moment. Mark that moment in PostgreSQL, then back up everything else with `scripts/pipeshub-backup.sh`. PipesHub is down while this runs. From `deployment/docker-compose`:
 
-The restore by WAL location needs a backup older than the mark still in the repository. Retention keeps `PGBACKREST_REPO1_RETENTION_FULL` full backups (2 by default, a full backup every `PG_BACKUP_FULL_DAYS`, 7 by default), so with the defaults a mark older than one to two weeks can no longer be restored this way: `pg-restore.sh` stops with pgBackRest's error and the stack is not started. Set the retention to cover the oldest regular backup you keep, for example `PGBACKREST_REPO1_RETENTION_FULL=5` for a month of weekly fulls, at the cost of the storage they take. A time does not work as well for this: recovery to a time stops at the first transaction committed after it, so with nothing committed after the backup the time cannot be reached at all.
+```bash
+( set -euo pipefail
+umask 077
+mkdir -p backups
+MARK="backups/pg-mark-$(date -u +%Y%m%dT%H%M%SZ).txt"
+
+scripts/pipeshub-compose.sh stop pipeshub-ai       # the application: it writes nothing from here on
+scripts/pipeshub-compose.sh exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d pipeshub \
+  -Atc "select pg_current_wal_lsn()" > "$MARK"
+[ -s "$MARK" ]
+scripts/pipeshub-compose.sh exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d pipeshub \
+  -c "select pg_create_restore_point('regular-backup')"
+scripts/pipeshub-compose.sh exec -T pg-backup pgbackrest check    # archives the mark
+
+scripts/pipeshub-backup.sh create                  # volumes, .env and pgbackrest.env
+)
+scripts/pipeshub-compose.sh up -d                  # start the application again, also after a failure
+```
+
+If a step fails, the commands after it are skipped and the backup is not complete. Keep the mark file with the backup folder that `create` prints, and copy both off the machine. The backup holds your secrets; `create` can encrypt it. See the [backup script's guide](https://github.com/pipeshub-ai/pipeshub-ai/blob/main/deployment/docker-compose/BACKUP.md).
+
+A restore to the mark needs a PostgreSQL backup older than the mark still in the repository. Retention keeps `PGBACKREST_REPO1_RETENTION_FULL` full backups (2 by default, one every `PG_BACKUP_FULL_DAYS`, 7 by default), so with the defaults a mark older than one to two weeks can no longer be reached. Set the retention to cover the oldest backup you keep, for example `PGBACKREST_REPO1_RETENTION_FULL=5` for a month of weekly full backups.
+
+### Restore the whole install to a mark
+
+Take a fresh backup first if PipesHub still works. Stop the stack, so that the backup script does not start it before PostgreSQL is restored:
+
+```bash
+( set -euo pipefail
+scripts/pipeshub-compose.sh stop
+scripts/pipeshub-backup.sh restore <backup folder> --overwrite --skip-volume postgres_data
+scripts/pg-restore.sh "lsn:$(cat <mark file>)" --in-place
+./install.sh --no-pull
+)
+```
+
+`--skip-volume postgres_data` matters: an older copy of the database volume does not fit the newer history in the backup repository. For an encrypted backup, add `--identity` or `--passphrase-file` to `restore`.
 
 ### After losing the machine or its disk
 
-This needs an off-machine repository, set up before the loss (see [Choose where backups go](#turn-backups-on)): the default repository is a Docker volume on the lost disk. It also needs `pgbackrest.env`, which holds the repository's credentials and passphrase.
+This needs an off-machine repository, set up before the loss (see [Turn backups on](#turn-backups-on)): the default repository is a Docker volume on the lost disk. It also needs a backup folder with its mark file. The backup folder holds `.env` and `pgbackrest.env`, which has the repository's credentials and passphrase.
 
-On the new machine, build the PostgreSQL image first (it is built locally, not pulled):
+On the new machine, check out the same PipesHub release and pull its app image. Then, from `deployment/docker-compose`:
 
 ```bash
-scripts/pipeshub-compose.sh build postgres
+( set -euo pipefail
+scripts/pipeshub-backup.sh restore <backup folder> --skip-volume postgres_data
+scripts/pipeshub-compose.sh build postgres         # this image is built on the machine, not pulled
+scripts/pg-restore.sh "lsn:$(cat <mark file>)" --in-place
+./install.sh --no-pull
+)
 ```
 
-Then follow the Restore step of [Backup and restore](/deployment/backup-restore). It brings back `.env`, `pgbackrest.env`, your files and the other stores' volumes and, **before it starts the stack**, restores PostgreSQL to the backup's mark with `scripts/pg-restore.sh "lsn:$(cat "$BACKUP_DIR/pg-restore-point.txt")" --in-place`, so every store shows the same moment.
+Do not start the stack before `pg-restore.sh` has finished: that creates a new, empty database, whose archiving the repository refuses.
 
-`lsn:` stops recovery just after the restore point, which needs no later transaction. Use `latest` (every archived change) only when nothing outside PostgreSQL would be left behind: every store on PostgreSQL and your files in object storage. Otherwise `latest` puts PostgreSQL ahead of Neo4j, Qdrant, Redis and the files. Starting the stack before the restore creates a new, empty database, whose archiving the repository refuses.
+Use `latest` (every archived change) in place of the mark only when nothing outside PostgreSQL would be left behind: every store on PostgreSQL and your files in object storage. Otherwise `latest` puts PostgreSQL ahead of Neo4j, Qdrant, Redis and the files.
 
 ## Recovery objectives
 
@@ -221,7 +262,7 @@ Measured with the restore drill that ships with PipesHub (`deployment/docker-com
 
 ## Kubernetes (Helm)
 
-See [Kubernetes (Helm)](/deployment/kubernetes) for the chart. Its PostgreSQL server does not schedule backups yet. The same image and settings apply: give the PostgreSQL container the `PGBACKREST_*` settings from a Secret, run a `pg-backup` container in the same pod with the data volume mounted read-only, and keep the backups in object storage. A restore is a Job that runs `pgbackrest restore --type=time --target=<time> --target-action=promote` into a new volume.
+The [Helm chart](/deployment/kubernetes) does not run a PostgreSQL server, and nothing on this page applies to it. If PipesHub on Kubernetes uses a PostgreSQL server of your own, back it up with that server's or your provider's own backups and point-in-time restore.
 
 ## Related
 

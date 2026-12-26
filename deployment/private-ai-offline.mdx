@@ -9,7 +9,7 @@ A deployment held to a [Private AI mode](/ai-models/ai-modes) (`PIPESHUB_AI_MODE
 | Model | Where it lives | How it gets there |
 |---|---|---|
 | Embedding model, reranker, document layout and table models | The model volume, `<project>_pipeshub_hf_cache` | The installer fetches them, or you run the prefetch command |
-| OCR models for scanned PDFs | Built into the PipesHub image | Nothing to do |
+| OCR models for scanned PDFs | Built into the PipesHub image (after v1.3.0) | Nothing to do |
 | The local chat model (CPU mode, or the model server) | `LOCAL_LLM_MODELS_DIR` (default `./local-ai/models`) | The installer downloads it, or you copy the file in |
 
 This is a setting of the whole install: it follows `PIPESHUB_AI_MODE`, which `install.sh --ai-mode` writes, not the mode an admin picks for a workspace, because every workspace shares the same model processes. An install without `PIPESHUB_AI_MODE` keeps downloading models on first use, as before.
@@ -75,7 +75,7 @@ It exits with `1` and names each missing model (`3` when the PDF layout models a
   </Step>
 </Steps>
 
-Load the images first as in [Air-gapped installation](/deployment/vendor/private#air-gapped-installation). For an image built from a clone, save `pipeshubai/pipeshub-ai:local` and `pipeshubai/pipeshub-sandbox:local` instead of `latest`, and take the deployment files from the same clone. CPU mode also needs the llama.cpp image that `docker-compose.yml` pins by digest for the `local-llm` service.
+Load the images first as in [Air-gapped installation](/deployment/vendor/private#air-gapped-installation). For an image built from a clone, save `pipeshubai/pipeshub-ai:local` and `pipeshubai/pipeshub-sandbox:local` instead of `latest`, and take the deployment files from the same clone. The clone's `docker-compose.yml` also names newer datastore images than the list on that page, for example `redis:7.4.12-bookworm` and `qdrant/qdrant:v1.20.2` instead of `redis:7.4-bookworm` and `qdrant/qdrant:v1.15`. Save every image at the tag that file names: `--no-pull` covers only the PipesHub image, so Compose tries to pull any other image that is missing and the install fails offline. CPU mode also needs the llama.cpp image that `docker-compose.yml` pins by digest for the `local-llm` service.
 
 <Note>
 `local-llm` (and the model server's `llama-cpu` and `llama-gpu`) names its image by digest, and on Docker's classic image store `docker load` restores an image's tags but not the digest it was pulled by, so Compose would try to pull it. Use Docker's containerd image store on both hosts, save the image under a tag, and after `docker load` check that `docker image inspect <image>@sha256:<digest>` finds it.
@@ -83,7 +83,7 @@ Load the images first as in [Air-gapped installation](/deployment/vendor/private
 
 ## OCR models
 
-The OCR models for scanned PDFs are pinned by SHA-256 and built into the image, so a host that runs the published image needs nothing more. If you build an image without them, fetch them on a connected machine with `python -m app.modules.ocr.models fetch <folder>`, run from `backend/python` in a clone (or `/app/python` in the image), copy the folder, and point `OCR_MODEL_DIR` at it. The optional OCRia-nano-1 engine also needs a runtime from npm, so prepare it on a connected machine: see [Scanned PDFs and OCR](/scanned-pdfs#optional-ocria-nano-1).
+The OCR models for scanned PDFs are pinned by SHA-256 and built into the image from the first release after v1.3.0. Until that release is published, only the image you build from a clone (`pipeshubai/pipeshub-ai:local`) has them; the published v1.3.0 image does not. A host that runs an image with the models needs nothing more. If you build an image without them, fetch them on a connected machine with `python -m app.modules.ocr.models fetch <folder>`, run from `backend/python` in a clone (or `/app/python` in the image), copy the folder, and point `OCR_MODEL_DIR` at it. The optional OCRia-nano-1 engine also needs a runtime from npm, so prepare it on a connected machine: see [Scanned PDFs and OCR](/scanned-pdfs#optional-ocria-nano-1).
 
 ## Related
 

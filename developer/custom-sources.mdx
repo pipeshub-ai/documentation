@@ -506,6 +506,15 @@ Between the first and the last step, people can find the item only by its title.
 | Requests at the same time | 4 for one source, 8 for your organization |
 | Unfinished uploads | 10,000 |
 
+### Send many items
+
+Start with one connection for each source and 25 to 50 items in a request. A source saves one request at a time, so more connections mostly mean that items come back as `not_processed` and have to be sent again. This is a starting point: adjust it to what you see.
+
+- **An item comes back with `not_processed`** and `retryable` is `true`: send that item again, unchanged.
+- **The whole request answers `503`:** wait as long as `Retry-After` says, then send the same request again.
+
+### Request format
+
 Send JSON, not compressed. Wait up to 60 seconds for an answer. A field PipesHub doesn't know is refused, so check your spelling. New fields and codes can appear in answers: ignore those you don't know.
 
 ---

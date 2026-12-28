@@ -464,7 +464,7 @@ While `hasMore` is `true`, ask again with `cursor` set to `nextCursor`.
 
 | Problem | What to do |
 |---|---|
-| `indexing_failed` | `message` says why. If the content is at fault, correct it and send the item with a higher version. If your PipesHub is at fault, for example because it has no model that can read images, sending the same content again answers `unchanged` and changes nothing. An admin fixes the cause, then the item needs **Retry indexing**: see [Indexing status](/indexing-status). |
+| `indexing_failed` | `message` says why. If the content is at fault, correct it and send the item with a higher version. If something was missing in PipesHub, see [Index an item again](#index-an-item-again). |
 | `hash_mismatch` | Upload the file again with the right checksum, then send the item with a higher version. |
 | `resend_needed` | Send the entry again with its whole `access`, at the version it has. |
 | `unresolved`, or a code from [Errors and retries](#errors-and-retries) | Part of its access is missing. Correct what the code names, then send the entry again with its whole `access`. |
@@ -472,6 +472,18 @@ While `hasMore` is `true`, ask again with `cursor` set to `nextCursor`.
 | `repeated_large_list` | Put the long list of readers on a container and let the items inherit it. |
 
 Admins see the counts and the same problems on the page of the source.
+
+### Index an item again
+
+Some items fail because something was missing in PipesHub, such as a model that can read images. An admin fixes the cause first. The items aren't indexed again by themselves, and sending the same content again answers `unchanged`, even with a higher version.
+
+- **A reader of the item** opens it in PipesHub and selects **Retry indexing**. An admin who isn't a reader can't open the item, so they can't do this.
+- **Your program** can do it without an account, in separate requests:
+  1. Send the item with a higher version and `"content": { "none": "no_text" }`. Its readers stay the same.
+  2. For a file, ask for an upload link again and upload the file.
+  3. Send the item with its content and a version higher than in step 1.
+
+Between the first and the last step, people can find the item only by its title.
 
 ---
 

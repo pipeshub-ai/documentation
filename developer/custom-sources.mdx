@@ -1,0 +1,571 @@
+---
+title: "Custom sources"
+description: "Send items, files and their readers from your own system to PipesHub, so the right people can find them in search and chat"
+icon: "upload"
+---
+
+Most [connectors](/connectors/overview) read a system for you. A custom source works the other way round: **your program sends** its content to PipesHub, together with the people who may read each entry. PipesHub indexes the content, and those people can find it in search and chat.
+
+Use a custom source for a system PipesHub has no connector for, such as an in-house CRM, wiki or ticket tool.
+
+- **You send two things.** An *item* is anything a person can open: a note, a page, a ticket, a file. A *container* is a folder, space or project that holds items and other containers.
+- **You decide who reads.** Every item and container has a list of readers. Someone who isn't a reader can't find or open it in PipesHub.
+- **You decide when.** There is no schedule and no full sync. PipesHub changes only what you send.
+
+<Note>
+  Custom sources are in beta and off by default. They need a PipesHub version that includes them, and Neo4j as the graph database. ArangoDB isn't supported yet. Files are kept in the storage you set up: S3, Azure Blob Storage or the local disk.
+</Note>
+
+---
+
+## Before you start
+
+<Steps>
+  <Step title="Turn on custom sources">
+    An admin opens **Workspace → Labs** and turns on **Custom sources**.
+  </Step>
+  <Step title="Create the source">
+    An admin opens **Workspace → Connectors**, selects **Custom sources**, then **New source**, and gives it a name. The source takes content at once. There is no connection to test.
+  </Step>
+  <Step title="Create the credential">
+    On the page of the source, select **Create credential**. Copy the **Client ID** and the **Client secret**. The secret is shown once.
+  </Step>
+  <Step title="Copy the two addresses">
+    The same page shows the **Token address** and the **Address to send content to**. It also has **Example requests** with both filled in.
+  </Step>
+</Steps>
+
+Set these in your terminal. The examples on this page use them, and [`jq`](https://jqlang.org) to read answers.
+
+```bash
+export TOKEN_URL="<Token address>"
+export INGEST="<Address to send content to>"
+export CLIENT_ID="<Client ID>"
+export CLIENT_SECRET="<Client secret>"
+```
+
+<Warning>
+  Keep the client secret on your server. Whoever has it can change who reads the content of this source, and delete it.
+</Warning>
+
+---
+
+## Send your first item
+
+<Steps>
+  <Step title="Get a token">
+    ```bash
+    TOKEN=$(curl -s "$TOKEN_URL" \
+      -d grant_type=client_credentials -d scope=connector:ingest \
+      --data-urlencode "client_id=$CLIENT_ID" \
+      --data-urlencode "client_secret=$CLIENT_SECRET" | jq -r .access_token)
+    ```
+
+    A token works for one hour, for this source only. When a request answers `401`, get a new token. A personal access token or a signed-in user's token isn't accepted here.
+  </Step>
+  <Step title="Check the source">
+    ```bash
+    curl -s "$INGEST" -H "Authorization: Bearer $TOKEN" | jq
+    ```
+
+    The answer has the `state` of the source, how many records it holds, the `limits` in force, and under `capabilities` what your PipesHub offers. Read `capabilities` before you build on an optional feature.
+  </Step>
+  <Step title="Send a note">
+    Replace the address with the one you use to sign in to PipesHub.
+
+    ```bash
+    curl -s "$INGEST/items" \
+      -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+      -d '{
+        "items": [{
+          "id": "note-1",
+          "version": 1,
+          "title": "Hello",
+          "content": { "mimeType": "text/plain", "text": "My first note" },
+          "access": {
+            "version": 1,
+            "inheritFrom": "none",
+            "grants": [{ "type": "user", "email": "you@example.com" }]
+          }
+        }]
+      }' | jq
+    ```
+  </Step>
+  <Step title="Read the answer">
+    `failed` should be `0`, and the entry in `results` should say `applied` for `content` and `access`. Indexing starts afterwards, so the note can take a moment to appear in search. See [Check status and problems](#check-status-and-problems).
+  </Step>
+</Steps>
+
+<Warning>
+  `200` means PipesHub read your request, not that it saved every entry. Always look at each entry in `results`.
+</Warning>
+
+| In a result | Meaning |
+|---|---|
+| `applied` | Saved. |
+| `unchanged` | The same was already stored. |
+| `applying` | Accepted. PipesHub finishes it in the background. |
+| `error` | The entry was not saved exactly as you asked. `error.code` says why. If `content` or `access` says `applied` next to it, that part was saved. |
+| `warnings` | The entry was saved, and there is something to know. |
+
+---
+
+## Ids and versions
+
+**Ids are yours.** Use the stable id from your own system. The same id always means the same item.
+
+**Versions decide what is newer**, not the order in which requests arrive.
+
+- Send a higher `version` with every change. Use a counter or the time of the change in milliseconds, and use the same kind for the whole source, deletes included. A version more than five minutes ahead of the current time is refused.
+- `access.version` counts separately, so you can change the text and the readers independently.
+- Sending the same thing again is safe and answers `unchanged`. If you never got an answer, send the request again.
+- Something older than what is stored is refused. So is different content, or different readers, under a version already used.
+
+Don't have two requests for the same entry under way at the same time.
+
+---
+
+## Folders and readers
+
+Send a container before the items in it.
+
+```bash
+curl -s "$INGEST/containers" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "containers": [
+      {
+        "id": "contracts", "kind": "folder", "version": 1, "name": "Contracts", "parent": null,
+        "access": {
+          "version": 1, "inheritFrom": "none",
+          "grants": [{ "type": "user", "email": "maya@example.com" }]
+        }
+      }
+    ]
+  }' | jq
+
+curl -s "$INGEST/containers" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "containers": [
+      {
+        "id": "contracts-legal", "kind": "folder", "version": 1, "name": "Legal only", "parent": "contracts",
+        "access": {
+          "version": 1, "inheritFrom": "none",
+          "grants": [{ "type": "user", "email": "leo@example.com" }]
+        }
+      }
+    ]
+  }' | jq
+
+curl -s "$INGEST/items" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "items": [{
+      "id": "doc-1", "version": 1, "title": "Supplier contract", "container": "contracts",
+      "url": "https://crm.example.com/entries/doc-1",
+      "content": { "mimeType": "text/markdown", "text": "# Terms\nThe contract runs until March." },
+      "access": {
+        "version": 1, "inheritFrom": "container", "combine": "any",
+        "grants": [{ "type": "user", "email": "leo@example.com" }]
+      }
+    }]
+  }' | jq
+```
+
+- Maya reads the **Contracts** folder, so she reads `doc-1`. She doesn't read **Legal only**, because that folder inherits nothing.
+- Leo reads **Legal only** and `doc-1`. He doesn't read the rest of **Contracts**.
+
+`kind` is a word of your own, such as `folder`, `space` or `ticket`. It can't change later.
+
+### How access works
+
+| Field | What it does |
+|---|---|
+| `inheritFrom` | `none`: only the people in `grants`. `container`: also the readers of the item's container. `parent`: also the readers of the folder above (for a container) or of the parent item (for an item). |
+| `combine` | Required when something is inherited. `any`: the inherited readers and those in `grants`. `all`: only people who are in both, and only where `capabilities.combineAll` is `true`. |
+| `grants` | The complete list of people named on this entry, by email address. It replaces the stored list. An empty list with `inheritFrom` set to `none` closes the entry to everyone. |
+
+- An item can sit under another item: send its id as `parent`. Both must be in the same container. If the parent isn't there yet, you get the warning `parent_not_defined`, and the link forms when the parent arrives.
+- Being an admin gives nobody access to the content. If the person who runs your PipesHub server has turned on the data explorer, admins can see stored details there, such as titles and attributes.
+
+### People without an account
+
+You can name people who haven't joined PipesHub yet.
+
+- **New address:** the answer has the warning `email_pending`. The person gets access after they join and PipesHub has checked the account. You don't need to send anything again. The warning also appears for a short time while access is being opened, and it doesn't tell you whether the address exists.
+- **Address used before, or a removed or suspended account:** access waits until an admin selects **Confirm** under **People on hold** on the page of the source. This protects you when an address passes to another person.
+- **After a confirmation:** entries sent earlier aren't handed over. When `resendNeeded` in an answer is above `0`, `GET /problems` lists those entries as `resend_needed`. Send them again with their whole `access`. The version can stay the same.
+
+---
+
+## Notes and other text
+
+Put text of up to 1 MB in the item, as `content.text`. `mimeType` is `text/plain`, `text/markdown` or `text/html`. Send longer text as a [file](#files).
+
+- `title` is one line of up to 1,024 characters.
+- An image inside the text is read only when it is embedded as a `data:` address.
+- For an item without text, send `"content": { "none": "no_text" }`. People can still find it by its title.
+
+You can add facts that describe the item. They are all optional.
+
+| Field | Example |
+|---|---|
+| `type` | `page`, `ticket`, `message`, `meeting`, `deal` |
+| `people` | `[{ "role": "author", "email": "leo@example.com" }]`. A role never gives access. |
+| `fields` | `{ "status": "Signed", "priority": "high", "dueAt": "2027-03-31T00:00:00Z" }` |
+| `url` | The address of the item in your system |
+
+The [API reference](/developer/api-reference) lists every field and value.
+
+---
+
+## Files
+
+You ask for an upload link, send the bytes to it, then use the file in an item. This works where `capabilities.uploads` is `true`.
+
+<Steps>
+  <Step title="Ask for a link">
+    Send the exact size in bytes and the SHA-256 checksum as 64 lower-case hex digits.
+
+    ```bash
+    FILE=contract.pdf
+    SIZE=$(wc -c < "$FILE" | tr -d ' ')
+    SHA=$(openssl dgst -sha256 -r "$FILE" | cut -d' ' -f1)
+
+    curl -s "$INGEST/uploads" \
+      -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+      -d "{\"uploads\": [{\"entity\": \"item\", \"id\": \"doc-2\", \"fileName\": \"$FILE\", \"size\": $SIZE, \"sha256\": \"$SHA\"}]}" \
+      > upload.json
+    jq '.results[0]' upload.json
+    ```
+
+    If the result is `waiting`, go on with the next step. If it is `ready` or `unchanged`, PipesHub already has this file: take its `contentRef` and go to the last step.
+  </Step>
+  <Step title="Send the bytes">
+    Use the `url`, the `method` (`PUT`) and exactly the `headers` from the answer.
+
+    ```bash
+    jq -r '.results[0].headers | to_entries[] | "\(.key): \(.value)"' upload.json > headers.txt
+    curl -s --fail-with-body -T "$FILE" -H @headers.txt "$(jq -r '.results[0].url' upload.json)"
+    ```
+
+    The link works for 15 minutes. Treat it and its headers as a secret, and don't send your PipesHub token to it.
+  </Step>
+  <Step title="Finish the upload">
+    ```bash
+    UPLOAD_ID=$(jq -r '.results[0].uploadId' upload.json)
+    CONTENT_REF=$(curl -s "$INGEST/uploads/complete" \
+      -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+      -d "{\"uploads\": [\"$UPLOAD_ID\"]}" | jq -r '.results[0].contentRef')
+    ```
+
+    The `contentRef` works for 24 hours, and only for the item you named.
+  </Step>
+  <Step title="Send the item">
+    ```bash
+    curl -s "$INGEST/items" \
+      -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+      -d "{\"items\": [{
+        \"id\": \"doc-2\", \"version\": 1, \"title\": \"Signed contract\", \"container\": \"contracts\",
+        \"content\": {\"contentRef\": \"$CONTENT_REF\"},
+        \"access\": {\"version\": 1, \"inheritFrom\": \"container\", \"combine\": \"any\", \"grants\": []}
+      }]}" | jq
+    ```
+  </Step>
+</Steps>
+
+**Size.** `limits.fileBytes` has the largest file you can send. It follows **File upload limit** in **Workspace → Labs**, 30 MB unless an admin changed it.
+
+**Checksum.** If the bytes don't match the checksum, the storage can refuse them. Otherwise the item fails to index, and `GET /problems` lists it as `hash_mismatch`.
+
+**Types.** PipesHub decides by the extension of `fileName`.
+
+| Kind | Accepted extensions |
+|---|---|
+| Documents | `pdf`, `docx`, `docm`, `dotx`, `epub` |
+| Spreadsheets and tables | `xlsx`, `xlsm`, `csv`, `tsv` |
+| Presentations | `potx`, `pptm` |
+| Text and data | `txt`, `md`, `markdown`, `mdx`, `html`, `htm`, `json`, `yaml`, `yml`, `log`, `cfg` |
+| Images | `png`, `jpg`, `jpeg`, `webp`, `svg`, `gif`, `bmp`, `tiff`, `tif` |
+| Mail | `eml`, `msg`. The headers and the text are read. Attachments are only listed. |
+| Code | Common source files, such as `py`, `js`, `ts`, `java`, `go`, `rb`, `sh` |
+
+Other types are refused with `type_not_allowed`. That includes `doc`, `xls`, `ppt`, `pptx`, `rtf`, `odt`, archives, audio and video. Send a document or presentation as PDF instead. Images and scanned PDFs need a model that can read images: see [Supported file formats](/supported-file-formats).
+
+---
+
+## Attributes of your own
+
+Declare the attributes your system has, then send their values with your items. PipesHub checks each value against its type, stores it, and returns it from `POST /status`.
+
+<Note>
+  Attributes aren't shown to people yet, and search, chat and filters don't use them. Put what people need to find in the title or the text.
+</Note>
+
+```bash
+curl -s -X PUT "$INGEST/schema" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "properties": [
+      { "name": "region", "type": "ENUM", "displayLabel": "Region",
+        "enumValues": [{ "value": "emea", "label": "EMEA" }, { "value": "apac", "label": "APAC" }] },
+      { "name": "reviewed_on", "type": "DATE", "displayLabel": "Reviewed on" }
+    ]
+  }' | jq
+```
+
+The answer has a `schemaVersion`. Send it with the values, in the item:
+
+```json
+"attributes": { "schemaVersion": 1, "values": { "region": "emea", "reviewed_on": "2026-12-01" } }
+```
+
+| Type | Value |
+|---|---|
+| `STRING`, `STRING_LIST` | Text of up to 1,024 bytes, or a list of up to 64 texts |
+| `ENUM`, `ENUM_LIST` | One of the declared `enumValues`, or a list of them |
+| `BOOL` | `true` or `false` |
+| `INT`, `FLOAT` | A number. You can declare a `unit`. |
+| `DATE` | A day, such as `2026-12-25` |
+| `DATETIME` | A time with an offset, such as `2026-12-25T10:00:00Z`, or milliseconds since 1970 |
+| `DURATION` | A length of time, such as `PT1H30M`, or milliseconds |
+
+- Always send the full set of `properties`, up to 256. `GET /schema` returns what you declared.
+- The type and the unit of a name can never change. To change them, declare a new name.
+- Names start with a lower-case letter, followed by letters, digits or `_`. The names used in `fields`, such as `status` and `priority`, are reserved.
+
+---
+
+## Update and move
+
+Send the entry again with a higher `version`.
+
+- A field you **leave out** keeps its stored value. `id`, `version` and `title` (for a container, `name`) are always required.
+- `null` **empties** a field that allows it, such as `url`, `parent` or `container`.
+- `people`, `links`, `fields` and `attributes` are replaced as a whole.
+- To **move** an entry, send the new `container` or `parent` together with `access`. Without `access`, a move is refused with `access_required`.
+
+```bash
+curl -s "$INGEST/items" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "items": [{ "id": "doc-1", "version": 2, "title": "Supplier contract (signed)" }] }' | jq
+```
+
+### Change only the readers
+
+Replace the whole list of an item:
+
+```bash
+curl -s "$INGEST/items/access" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "items": [{
+      "id": "doc-1",
+      "access": {
+        "version": 2, "inheritFrom": "none",
+        "grants": [
+          { "type": "user", "email": "maya@example.com" },
+          { "type": "user", "email": "leo@example.com" }
+        ]
+      }
+    }]
+  }' | jq
+```
+
+Or add and remove a few people on an item or container. `baseVersion` is the access version your change starts from:
+
+```bash
+curl -s "$INGEST/access/changes" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "changes": [{
+      "entity": "item", "id": "doc-1", "baseVersion": 2, "version": 3,
+      "remove": [{ "type": "user", "email": "leo@example.com" }]
+    }]
+  }' | jq
+```
+
+<Warning>
+  If you take someone's access away and the entry comes back with an `error`, that person can still read it. Keep the change and send it again until it is saved.
+</Warning>
+
+---
+
+## Delete and restore
+
+```bash
+curl -s "$INGEST/delete" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "deletes": [{ "entity": "item", "id": "doc-1", "version": 3 }] }' | jq
+```
+
+- To delete a container with everything in it, or an item with the items under it, add `"cascade": true`. Without it, the delete is refused with `has_children`. A cascade can answer `applying` and finish in the background.
+- If a delete is refused with `stale_version` or `version_conflict`, the entry is **still there and readable**. Send the delete again with a higher version.
+- PipesHub remembers a deleted id for 90 days, so an old copy of the item sent late doesn't bring it back.
+
+**To restore** an entry within that time, send all of it, with `content` and `access` (for a container, `name` and `access`), and set `restoreOf` to the version it was deleted with. `POST /status` returns that version as `deleteVersion`. Upload files again first.
+
+```bash
+curl -s "$INGEST/items" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "items": [{
+      "id": "doc-1", "version": 4, "restoreOf": 3,
+      "title": "Supplier contract", "container": "contracts",
+      "content": { "mimeType": "text/markdown", "text": "# Terms\nThe contract runs until March." },
+      "access": { "version": 4, "inheritFrom": "container", "combine": "any", "grants": [] }
+    }]
+  }' | jq
+```
+
+---
+
+## Check status and problems
+
+Ask about up to 100 ids at once, in `items` or `containers`:
+
+```bash
+curl -s "$INGEST/status" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "items": ["doc-1", "doc-2"] }' | jq
+```
+
+| Field | Meaning |
+|---|---|
+| `state` | `live`, `deleting`, `deleted`, `unknown` (never sent), or `undefined` (another entry names it, but you haven't sent it) |
+| `version`, `accessVersion`, `deleteVersion` | The stored versions |
+| `accessState` | `ok`, or `unresolved` when its access needs attention |
+| `indexing` | `NOT_STARTED`, `QUEUED`, `IN_PROGRESS`, `COMPLETED`, `FAILED` and others. See [Indexing status](/indexing-status). `indexingReason` says why an item wasn't indexed. |
+
+After a server problem or under heavy load, an item can stay `NOT_STARTED` for up to about an hour. Sending the same content again doesn't speed it up.
+
+`GET /problems` lists stored entries that need attention, a page at a time. Entries that were refused aren't in it: you only see those in the answer to your request.
+
+```bash
+curl -s "$INGEST/problems?limit=100" -H "Authorization: Bearer $TOKEN" | jq
+```
+
+While `hasMore` is `true`, ask again with `cursor` set to `nextCursor`.
+
+| Problem | What to do |
+|---|---|
+| `indexing_failed` | `message` says why. Correct the content, then send the item with a higher version. |
+| `hash_mismatch` | Upload the file again with the right checksum, then send the item with a higher version. |
+| `resend_needed` | Send the entry again with its whole `access`, at the version it has. |
+| `unresolved`, or a code from [Errors and retries](#errors-and-retries) | Part of its access is missing. Correct what the code names, then send the entry again with its whole `access`. |
+| `parent_not_defined` | Send the parent item. |
+| `repeated_large_list` | Put the long list of readers on a container and let the items inherit it. |
+
+Admins see the counts and the same problems on the page of the source.
+
+---
+
+## Limits
+
+`GET` on the push address returns the limits in force.
+
+| Limit | Value |
+|---|---|
+| Entries in one request | 100 |
+| Body of `/items`, `/containers` and `/uploads` | 8 MB |
+| Body of every other request | 1 MB |
+| Grants in one request | 10,000 |
+| Grants on one entry | 1,000 |
+| Text in one item | 1 MB |
+| People, and links, on one item | 100 each |
+| Levels of folders | 20 |
+| Length of an id | 1,200 characters |
+| Requests at the same time | 4 for one source, 8 for your organization |
+| Unfinished uploads | 10,000 |
+
+Send JSON, not compressed. Wait up to 60 seconds for an answer. A field PipesHub doesn't know is refused, so check your spelling. New fields and codes can appear in answers: ignore those you don't know.
+
+---
+
+## Errors and retries
+
+When a whole request fails, the reason is in `error.reasonCode`.
+
+| Answer | What to do |
+|---|---|
+| `408`, `429`, `500`, `502`, `503`, `504`, or no answer | Wait, for as long as `Retry-After` says if it is there. Then send the same request again. |
+| `401` `not_authenticated` | Get a new token and try once more. If that fails, ask an admin for a new credential. |
+| `400` `invalid_request` | Correct the request. |
+| `403` `wrong_credential` | Use the credential of this source. |
+| `404` `not_found` | Check the address. Custom sources may also be turned off. |
+| `409` `source_paused` | An admin paused the source. Keep your changes, removals too, and send them after it is resumed. |
+| `409` `source_deleting` | Stop. The source is being removed. |
+| `413` `body_too_large` | Send fewer entries at once. |
+| `415` `unsupported_media_type` | Send JSON, not compressed. |
+
+When one entry fails, look at `error.retryable`:
+
+- **`true`:** wait `error.retryAfterSeconds`, then send only that entry again. The codes are `not_processed`, `access_applying`, `entity_deleting` and `too_many_uploads`.
+- **`false`:** sending it again changes nothing. Do what the code asks.
+
+| Code | What to do |
+|---|---|
+| `invalid_entry` | Correct the field named in `error.fieldErrors`. |
+| `stale_version`, `stale_access_version` | On an update, nothing if the newer version is right. On a delete, send it again with a higher version. |
+| `version_conflict` | Send the entry with a higher version. |
+| `version_out_of_range` | Send a version that isn't in the future, in the same unit as before. |
+| `base_version_mismatch` | Send the whole list of readers instead of a change. |
+| `nothing_to_remove` | One of the people to remove isn't on the entry, so nothing changed. Check the list and send it again. |
+| `access_required` | Send `access` too. The entry is new, or it moves. |
+| `container_not_found` | Send the container first. |
+| `item_deleted` | Leave it deleted, or restore it with `restoreOf`. |
+| `has_children` | Delete what is under it first, or send `cascade`. |
+| `type_not_allowed`, `file_too_large` | Send another type or a smaller file, or send the item with `"content": { "none": "no_text" }`. |
+| `content_ref_invalid`, `upload_not_found` | Ask for a new upload link. |
+| `not_uploaded` | Send the bytes to the link, then finish the upload again. |
+| `attribute_invalid` | Make the value fit its declared type. |
+| `not_supported_yet` | Don't repeat it. Nothing changed. |
+
+The [API reference](/developer/api-reference) has the full list.
+
+---
+
+## Manage the source
+
+**Lost or leaked secret.** An admin selects **Renew** on the page of the source. The old credential and its tokens stop working at once. The content you sent stays. **Revoke** stops the credential without making a new one.
+
+**Pause.** A paused source refuses every push, including removals and deletes. People can still read what you sent before.
+
+**Remove source.** This deletes the source and everything in it. It can't be undone.
+
+**Turning off Custom sources in Labs.** Pushes answer `404`, removals included. What was sent stays readable to the same people. To stop people reading the content, take away their access or remove the source first.
+
+**After a restore from backup.** The source is closed to its readers and its credential stops working. Create a new credential, send every entry again in full and repeat your deletes. Then the person who runs the server reopens the source.
+
+---
+
+## Not supported yet
+
+- Groups as readers (`groups_not_supported`). Name people one by one.
+- Access for everyone in your organization (`org_grants_not_supported`).
+- A full sync that removes what you no longer send. Delete entries yourself.
+- `combine: all`, unless `capabilities.combineAll` is `true`.
+- Showing attributes, or searching and filtering by them.
+- ArangoDB as the graph database.
+- The file types listed under [Files](#files) as refused.
+- Moving or deleting a very large folder in one step (`not_supported_yet`). Move or delete it in parts.
+
+---
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="API reference" icon="book" href="/developer/api-reference">
+    Every field, answer and code.
+  </Card>
+  <Card title="Indexing status" icon="list-check" href="/indexing-status">
+    What each status means and what to do.
+  </Card>
+  <Card title="Supported file formats" icon="file-lines" href="/supported-file-formats">
+    What PipesHub reads from each file.
+  </Card>
+  <Card title="Connectors" icon="plug" href="/connectors/overview">
+    Check whether your system already has a connector.
+  </Card>
+</CardGroup>

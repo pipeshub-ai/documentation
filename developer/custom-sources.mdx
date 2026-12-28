@@ -108,6 +108,8 @@ export CLIENT_SECRET="<Client secret>"
 | `error` | The entry was not saved exactly as you asked. `error.code` says why. If `content` or `access` says `applied` next to it, that part was saved. |
 | `warnings` | The entry was saved, and there is something to know. |
 
+The answer also has `resendNeeded`: how many stored entries you should send again. It is normally `0`. See [People without an account](#people-without-an-account).
+
 ---
 
 ## Ids and versions
@@ -291,7 +293,7 @@ You ask for an upload link, send the bytes to it, then use the file in an item. 
 | Mail | `eml`, `msg`. The headers and the text are read. Attachments are only listed. |
 | Code | Common source files, such as `py`, `js`, `ts`, `java`, `go`, `rb`, `sh` |
 
-Other types are refused with `type_not_allowed`. That includes `doc`, `xls`, `ppt`, `pptx`, `rtf`, `odt`, archives, audio and video. Send a document or presentation as PDF instead. Images and scanned PDFs need a model that can read images: see [Supported file formats](/supported-file-formats).
+Other types are refused with `type_not_allowed`. That includes `doc`, `xls`, `ppt`, `pptx`, `rtf`, `odt`, archives, audio and video. Send a document or presentation as PDF instead. Images and scanned PDFs need a model that can read images. A PDF with very little text can count as scanned: see [Supported file formats](/supported-file-formats).
 
 ---
 
@@ -436,7 +438,17 @@ curl -s "$INGEST/status" \
 | `state` | `live`, `deleting`, `deleted`, `unknown` (never sent), or `undefined` (another entry names it, but you haven't sent it) |
 | `version`, `accessVersion`, `deleteVersion` | The stored versions |
 | `accessState` | `ok`, or `unresolved` when its access needs attention |
-| `indexing` | `NOT_STARTED`, `QUEUED`, `IN_PROGRESS`, `COMPLETED`, `FAILED` and others. See [Indexing status](/indexing-status). `indexingReason` says why an item wasn't indexed. |
+| `indexing` | How far indexing is. See the next table. |
+| `indexingReason` | Why an item wasn't indexed |
+
+| `indexing` | Keep waiting? |
+|---|---|
+| `NOT_STARTED`, `QUEUED`, `IN_PROGRESS`, `PAUSED` | Yes. |
+| `COMPLETED` | No. The item is searchable. |
+| `ENABLE_MULTIMODAL_MODELS` | No. It is an image, and your PipesHub has no model that can read images. |
+| `EMPTY`, `FILE_TYPE_NOT_SUPPORTED`, `PASSWORD_PROTECTED` | No. The content can't be read as it is. |
+| `AUTO_INDEX_OFF` | No. The item isn't due for indexing, for example because you sent it without content. |
+| `FAILED` | No. Read `indexingReason`. PipesHub may still try again by itself. |
 
 After a server problem or under heavy load, an item can stay `NOT_STARTED` for up to about an hour. Sending the same content again doesn't speed it up.
 
@@ -450,7 +462,7 @@ While `hasMore` is `true`, ask again with `cursor` set to `nextCursor`.
 
 | Problem | What to do |
 |---|---|
-| `indexing_failed` | `message` says why. Correct the content, then send the item with a higher version. |
+| `indexing_failed` | `message` says why. If the content is at fault, correct it and send the item with a higher version. If your PipesHub is at fault, for example because it has no model that can read images, sending the same content again answers `unchanged` and changes nothing. An admin fixes the cause, then the item needs **Retry indexing**: see [Indexing status](/indexing-status). |
 | `hash_mismatch` | Upload the file again with the right checksum, then send the item with a higher version. |
 | `resend_needed` | Send the entry again with its whole `access`, at the version it has. |
 | `unresolved`, or a code from [Errors and retries](#errors-and-retries) | Part of its access is missing. Correct what the code names, then send the entry again with its whole `access`. |

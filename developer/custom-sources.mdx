@@ -26,6 +26,8 @@ Use a custom source for a system PipesHub has no connector for, such as an in-ho
   </Step>
   <Step title="Create the source">
     An admin opens **Workspace → Connectors**, selects **Custom sources**, then **New source**, and gives it a name. The source takes content at once. There is no connection to test.
+
+    An embedding model and file storage must be set up first. Otherwise PipesHub refuses to create the source and says what is missing. See [AI models](/ai-models/overview).
   </Step>
   <Step title="Create the credential">
     On the page of the source, select **Create credential**. Copy the **Client ID** and the **Client secret**. The secret is shown once.
@@ -92,7 +94,7 @@ export CLIENT_SECRET="<Client secret>"
     ```
   </Step>
   <Step title="Read the answer">
-    `failed` should be `0`, and the entry in `results` should say `applied` for `content` and `access`. Indexing starts afterwards, so the note can take a moment to appear in search. See [Check status and problems](#check-status-and-problems).
+    `failed` should be `0`, and the entry in `results` should say `applied` for `content` and `access`. Indexing starts afterwards, so the note can take a moment to appear in search. Right after a push, chat can also say that some sources are updating permissions. See [Check status and problems](#check-status-and-problems).
   </Step>
 </Steps>
 
@@ -262,7 +264,7 @@ You ask for an upload link, send the bytes to it, then use the file in an item. 
       -d "{\"uploads\": [\"$UPLOAD_ID\"]}" | jq -r '.results[0].contentRef')
     ```
 
-    The `contentRef` works for 24 hours, and only for the item you named.
+    The `contentRef` works for 24 hours, and only for the item you named. If you finish several uploads in one request, each result names its `uploadId`, not your item. Keep your own list of which upload belongs to which item.
   </Step>
   <Step title="Send the item">
     ```bash

@@ -11,7 +11,7 @@ These are the figures the Docker Compose installer (`install.sh`) checks before 
 | Check | Requirement, and what happens if it fails |
 |---|---|
 | Docker | Docker Engine with the Compose v2 plugin. **If not met:** The installer stops. |
-| Docker Compose version | 2.20 or later. **If not met:** Warning. Older versions may not honour optional service dependencies, so the stack can fail to start. |
+| Docker Compose version | 2.29.1 or later. **If not met:** The installer stops, because older versions cannot read the Compose file. |
 | CPU | 4 cores or more. **If not met:** The installer stops. |
 | Memory, `slim` and `full` | A 16 GB-class machine (it warns below 15,000 MB). **If not met:** Warning, and a prompt to continue. |
 | Memory, `eval` | An 8 GB-class machine (it warns below 7,500 MB). The lower check applies only when `PIPESHUB_DEPLOY_TYPE=eval` is set before you run the installer; picking `eval` at the prompt still uses the 16 GB check. **If not met:** Warning, and a prompt to continue. |
@@ -37,15 +37,15 @@ The installer asks for a deployment type, or reads it from `PIPESHUB_DEPLOY_TYPE
 | `full`, image `latest` | Production servers and air-gapped hosts |
 | `eval`, image `slim` | 8 GB-class laptops and demos of search and chat over MCP |
 
-By default, every type uses Redis as the key-value store and Neo4j as the graph database. The types differ in these ways:
+By default, every type uses Qdrant for vectors, and Redis as the key-value store and message broker. The types differ in these ways:
 
-- **Message broker:** `full` uses Kafka. `slim` and `eval` use Redis Streams.
+- **Documents and graph:** a new `slim` or `full` install keeps both in PostgreSQL. `eval` uses MongoDB and Neo4j.
 - **Coding sandbox:** `slim` and `full` have one. `eval` does not.
 - The `slim` image is smaller. It downloads the embedding model the first time it is needed, so that first start needs internet access.
 - The `latest` image has the embedding model built in. Use it where the host cannot reach the internet.
 - `eval` does not pull the coding-sandbox image and does not start the Slack bot, so agents cannot run code.
 
-You can change the graph database (Neo4j or ArangoDB), broker and key-value store in the installer. `eval` defaults to Neo4j and needs it. Do not pick ArangoDB for `eval`.
+You can change the databases, broker and key-value store in the installer: see [Choosing your databases](/deployment/overview#choosing-your-databases). Do not pick ArangoDB for `eval`.
 
 ## Ports
 

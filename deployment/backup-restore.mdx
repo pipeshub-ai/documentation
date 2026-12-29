@@ -10,16 +10,17 @@ A Docker Compose install keeps its data in Docker volumes named `<project>_<volu
 
 | Volume (present when) | Holds |
 |---|---|
-| `mongodb_data` (always) | MongoDB, the application database |
+| `postgres_data`, `pgbouncer_auth` (new installs from 2.0) | PostgreSQL: the application database and the graph |
+| `mongodb_data`, `mongodb_replset_key` (installs on MongoDB) | MongoDB, the application database |
 | `redis_data` (always) | Cache, Redis Streams messages, and configuration when `KV_STORE_TYPE=redis` |
 | `qdrant_storage` (always) | Search vectors |
 | `pipeshub_data` (always) | The app's data directory, `/data/pipeshub` |
 | `pipeshub_root_local` (always) | App runtime files under `/root/.local` |
-| `neo4j_data` (`DATA_STORE=neo4j`) | Graph: records, permissions, hierarchy |
-| `arango_data` (`DATA_STORE=arangodb`) | Graph: records, permissions, hierarchy |
+| `neo4j_data` (graph on Neo4j) | Graph: records, permissions, hierarchy |
+| `arango_data` (graph on ArangoDB) | Graph: records, permissions, hierarchy |
 | `etcd_data` (`KV_STORE_TYPE=etcd`) | Configuration |
 | `kafka_data`, `zookeeper_data`, `zookeeper_log` (`MESSAGE_BROKER=kafka`) | Queued messages |
-| `.env` file (always) | `SECRET_KEY` and database passwords |
+| `.env` file (always) | `SECRET_KEY`, database passwords and which databases the install uses |
 
 <Warning>
 Back up `.env` with the volumes, and keep it as secret as the data. Stored settings are encrypted with `SECRET_KEY`, and the databases only accept the passwords they were created with. Volumes restored without the matching `.env` are not usable.
@@ -39,7 +40,7 @@ mkdir -p "$BACKUP_DIR"
 
 ./install.sh --stop                 # stops every container, keeps the volumes
 
-for v in mongodb_data redis_data qdrant_storage pipeshub_data pipeshub_root_local \
+for v in postgres_data pgbouncer_auth mongodb_data mongodb_replset_key redis_data qdrant_storage pipeshub_data pipeshub_root_local \
          neo4j_data arango_data etcd_data kafka_data zookeeper_data zookeeper_log; do
   docker volume inspect "${PROJECT}_$v" >/dev/null 2>&1 || continue
   docker run --rm \
@@ -58,28 +59,32 @@ The loop skips volumes your install does not have. The `.tar.gz` files are owned
 <Note>
 Do not copy database volumes while the stack is running. A copy taken from a live database can be corrupt.
 
-To back up with less downtime using each database's own tools (`mongodump`, `neo4j-admin`, Qdrant snapshots, Redis `BGSAVE`), see [Backup Data in the GCP guide](/deployment/vendor/gcp#backup-data). It covers the default Neo4j and Redis stack; use the method above for ArangoDB, etcd or Kafka.
+To back up with less downtime using each database's own tools (`mongodump`, `neo4j-admin`, Qdrant snapshots, Redis `BGSAVE`), see [Backup Data in the GCP guide](/deployment/vendor/gcp#backup-data). It covers installs on MongoDB, Neo4j and Redis; use the method above for PostgreSQL, ArangoDB, etcd or Kafka.
+
+For PostgreSQL, continuous backups that can restore to a point in time are described in [the PostgreSQL guide](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/deployment/docker-compose/postgres/README.md#backups-and-point-in-time-restore-docker-composepostgres-backupyml). They cover only what is in PostgreSQL.
 </Note>
 
 Copy the backup directory off the host.
+
+If you installed from a clone of the repository or from the offline bundle, `scripts/pipeshub-backup.sh` does the same with checksums and optional encryption. See [its guide](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/deployment/docker-compose/BACKUP.md).
 
 ## Restore
 
 Restore onto the same PipesHub version that made the backup. To move to a newer version, restore first, then [upgrade](/deployment/upgrade-to-2-0).
 
 ```bash
-cd ~/pipeshub                       # install directory with docker-compose.yml and install.sh
+cd ~/pipeshub                       # install directory, with the files of the same release
 PROJECT=pipeshub-ai
 BACKUP_DIR=~/pipeshub-backups/<timestamp>
 
 ./install.sh --stop
 cp "$BACKUP_DIR/env.backup" .env
 
-# Create any missing volumes for the profiles in .env, without starting anything
-docker compose -p "$PROJECT" create
-
 for f in "$BACKUP_DIR"/*.tar.gz; do
   v=$(basename "$f" .tar.gz)
+  # Creates the volume if it is missing, and leaves an existing one alone
+  docker volume create --label com.docker.compose.project="$PROJECT" \
+    --label com.docker.compose.volume="$v" "${PROJECT}_$v"
   docker run --rm \
     -v "${PROJECT}_$v":/volume \
     -v "$BACKUP_DIR":/backup:ro \
@@ -93,7 +98,9 @@ The loop empties each volume before it extracts the backup into it. When the ins
 
 ## Delete everything
 
-`./install.sh --uninstall` stops the stack and deletes every data volume. It cannot be undone. Take a backup first.
+`./install.sh --uninstall` stops the stack and deletes its data volumes. It cannot be undone. Take a backup first.
+
+On PostgreSQL it asks before it deletes the database. With `--yes` it keeps the database and the data that belongs to it, so that `./install.sh` can bring the install back. To delete everything, run `./install.sh --uninstall --delete-postgres`.
 
 ## Kubernetes
 

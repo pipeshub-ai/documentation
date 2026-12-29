@@ -6,7 +6,7 @@ icon: "play"
 
 ## Requirements
 
-- [Docker](https://docs.docker.com/get-docker/) with Compose 2.20 or later
+- [Docker](https://docs.docker.com/get-docker/) with Compose 2.29.1 or later
 - 4 CPU cores, a 16 GB-class machine (8 GB for the `eval` type) and 20 GB of free disk. See [System Requirements](/deployment/system-requirements).
 
 <Tip>
@@ -46,12 +46,13 @@ If you see a white screen after deploying PipesHub while accessing it over HTTP,
     The installer will:
     - Check Docker, RAM, and disk prerequisites
     - Ask whether you want a **slim**, **full** or **eval** deployment
-    - Let you optionally customize the graph DB, message broker, and KV store
+    - Ask where to keep documents and the graph: **PostgreSQL** (the default for `slim` and `full`) or MongoDB with a graph database. Vectors are in Qdrant. See [Choosing your databases](/deployment/overview#choosing-your-databases)
+    - Let you optionally customize the message broker and KV store
     - Generate randomized secrets and write a `.env` file
     - Pull images and start the stack
-    - Wait for PipesHub to become healthy, verify it is reachable, and print the URL
+    - Wait for PipesHub to become healthy, verify it is reachable, and print the URL and the **setup token**, which you need to create the first account
 
-    When prompted for a **Public HTTPS URL**, enter the URL you'll use to access PipesHub (e.g. `https://pipeshub.yourdomain.com`). This is written to `.env` as `FRONTEND_PUBLIC_URL` and is required for OAuth callbacks, email invites, and to avoid the HTTP white-screen issue described above. Leave it blank only for local, `localhost`-only access. To change it later, edit `FRONTEND_PUBLIC_URL` in `.env` and run `./install.sh` from the directory the installer prints. It reuses `.env` and recreates the containers. `./install.sh --reconfigure` rewrites `.env` and asks for the URL again. For a non-interactive install, set `PIPESHUB_PUBLIC_URL`.
+    When prompted for a **Public HTTPS URL**, enter the URL you'll use to access PipesHub (e.g. `https://pipeshub.yourdomain.com`). This is written to `.env` as `FRONTEND_PUBLIC_URL` and is required for OAuth callbacks, email invites, and to avoid the HTTP white-screen issue described above. Leave it blank only for local, `localhost`-only access: without a public URL, only the machine PipesHub runs on can open it. To change it later, edit `FRONTEND_PUBLIC_URL` in `.env` and run `./install.sh` from the directory the installer prints. It reuses `.env` and recreates the containers. `./install.sh --reconfigure` rewrites `.env` and asks for the URL again. For a non-interactive install, set `PIPESHUB_PUBLIC_URL`.
 
     #### Installer options
 
@@ -65,7 +66,8 @@ If you see a white screen after deploying PipesHub while accessing it over HTTP,
     | `--upgrade` | Pull/rebuild images and recreate containers using the existing `.env`. Upgrading from 1.x? Read [Upgrading to 2.0](/deployment/upgrade-to-2-0) first. From 0.x, also read [Upgrading to 1.0](/deployment/upgrade-to-1-0) |
     | `--rotate-signing-secrets` | Replace the JWT and cookie signing secrets; signs everyone out. See [Rotate Signing Secrets](/deployment/signing-secrets) |
     | `--stop` | Stop the running stack (data preserved) |
-    | `--uninstall` | Stop the stack and remove all data volumes |
+    | `--uninstall` | Stop the stack and remove its data volumes. On PostgreSQL it asks before it deletes the database; together with `--yes` it keeps the database and the data that belongs to it |
+    | `--delete-postgres` | With `--uninstall`: delete the PostgreSQL data too |
     | `--build` | Build the image locally instead of pulling from Docker Hub (clone only). Saved in `.env`, so later upgrades keep building |
 
     Standalone `curl | bash` uses prebuilt Hub images only. `--build` needs a git clone — see [From a cloned repository](#from-a-cloned-repository-developers).
@@ -84,6 +86,8 @@ If you see a white screen after deploying PipesHub while accessing it over HTTP,
 
 1. After the installer reports PipesHub is healthy, **open the UI** via localhost:3000 (if running on the same system) or the Frontend Public URL / port you configured.
 2. On the sign-up page, enter your first and last name, workspace name, email and password, and choose a preferred language. There is no account type to choose.
+
+   The page also asks for the **setup token**, which proves that you run this server. The installer shows it when it finishes, and saves it as `PIPESHUB_SETUP_TOKEN` in `.env`. Only the first account needs it. Can't find it? See [Troubleshooting](/additional-resources/troubleshooting#install-and-start).
 3. You will then be redirected to the **onboarding** page, where you set up an AI model and an embedding model (both required) and storage (optional). You can change these later in Workspace settings.
 
 For more information, refer to our [Onboarding Guide](/onboarding).

@@ -17,7 +17,7 @@ PipesHub runs anywhere Docker runs. The installer is the same on a laptop, a clo
 
 ## Requirements
 
-- **Docker** with the Compose v2 plugin, Compose 2.20 or later.
+- **Docker** with the Compose v2 plugin, Compose 2.29.1 or later.
 - **CPU:** 4 cores or more. The installer stops on fewer.
 - **RAM:** a 16 GB-class machine for the `slim` and `full` deployments, 8 GB for `eval`.
 - **Disk:** the installer warns below 20 GB free. Leave room to grow: indexed content, vectors and uploaded files grow with your data.
@@ -59,25 +59,50 @@ The shape is the same whichever proxy you use:
 
 That URL is written to `.env` as `FRONTEND_PUBLIC_URL`, and it is what OAuth callbacks, email invitations and webhooks are built from. If it is wrong, sign-in and connector authorisation break in ways that are hard to trace back.
 
-## Choosing your backends
+Without a public URL, a new install publishes its port on `127.0.0.1`, so only the server itself can reach it. With one, the port is open on every network interface. If your proxy runs on the same server, set `APP_BIND_ADDRESS=127.0.0.1` in `.env` so that people can only come in through the proxy: Docker's published ports are not blocked by `ufw` or `firewalld`.
 
-The installer asks which graph database, message broker and key-value store to use, and writes the answers to `.env`:
+The installer saves this address once. If you add the public URL later and your proxy runs on another machine, also set `APP_BIND_ADDRESS=0.0.0.0` in `.env` and run `./install.sh --no-pull`.
+
+## Choosing your databases
+
+A new `slim` or `full` install keeps its data here:
+
+| What | Where |
+|---|---|
+| Documents: users, chats and app data | PostgreSQL |
+| Graph: records and who can see them | PostgreSQL |
+| Vectors, for search | Qdrant |
+| Cache, settings and message broker | Redis |
+
+The installer asks about this under **Data stores**. Choose `classic` there, or set `PIPESHUB_STORES=classic`, to keep documents in MongoDB and the graph in Neo4j or ArangoDB instead.
+
+These use MongoDB and a graph database by default:
+
+- the `eval` type, unless you set `PIPESHUB_STORES=postgres`
+- installs from the offline bundle, and from the Helm chart
+- installs made before 2.0. They keep their databases when you upgrade, and nothing requires you to move
+
+<Warning>
+Choose before you install. Changing the setting later does not move your data.
+</Warning>
+
+You can also choose the other parts. The installer writes the answers to `.env`:
 
 | Component | `.env` variable | Default |
 |---|---|---|
-| Graph database | `DATA_STORE` | `neo4j` (or `arangodb`) |
+| Graph database, with `classic` only | `DATA_STORE` | `neo4j` (or `arangodb`) |
 | Key-value store | `KV_STORE_TYPE` | `redis` (or `etcd`) |
-| Message broker | `MESSAGE_BROKER` | `kafka` on a full install, `redis` on slim |
+| Message broker | `MESSAGE_BROKER` | `redis` (or `kafka`) |
 
 The vector database is Qdrant, and the installer does not ask about it. The
 provider is chosen by `VECTOR_DB_TYPE`, which defaults to `qdrant` when unset,
 and the Docker Compose deployment does not set that variable.
 
-Kafka is worth choosing when you expect sustained high-volume indexing across many connectors. Redis Streams is simpler to run, and is what the slim deployment uses.
+Kafka is worth choosing when you expect sustained high-volume indexing across many connectors. Redis Streams is simpler to run, and is the default for every deployment type. An install that already uses Kafka keeps it.
 
 ## Day-two operations
 
-See also [Upgrading to 1.0](/deployment/upgrade-to-1-0), [Backup and restore](/deployment/backup-restore), [Rotate signing secrets](/deployment/signing-secrets) and [Environment variables](/deployment/environment-variables).
+See also [Upgrading to 2.0](/deployment/upgrade-to-2-0), [Upgrading to 1.0](/deployment/upgrade-to-1-0), [Backup and restore](/deployment/backup-restore), [Rotate signing secrets](/deployment/signing-secrets) and [Environment variables](/deployment/environment-variables).
 
 Run these from the directory the installer prints when it finishes:
 
@@ -85,7 +110,7 @@ Run these from the directory the installer prints when it finishes:
 ./install.sh --upgrade      # pull the latest images and recreate containers
 ./install.sh --stop         # stop, keeping all data
 ./install.sh --reconfigure  # re-run the wizard over the existing .env
-./install.sh --uninstall    # stop and delete all data (irreversible)
+./install.sh --uninstall    # stop and delete the data (irreversible)
 ```
 
 `curl | bash` does not change your shell's directory, so the success banner prints the path to use.

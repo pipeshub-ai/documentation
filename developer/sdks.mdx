@@ -15,8 +15,8 @@ The three SDKs are generated from the same API specification as the [API referen
   <Card title="TypeScript" icon="js" href="https://www.npmjs.com/package/@pipeshub-ai/sdk">
     `@pipeshub-ai/sdk` on npm. Works in Node.js, Bun, Deno and the browser.
   </Card>
-  <Card title="Go" icon="golang" href="https://pkg.go.dev/github.com/pipeshub-ai/pipeshub-sdk-go/v2">
-    `github.com/pipeshub-ai/pipeshub-sdk-go/v2`, a Go module.
+  <Card title="Go" icon="golang" href="https://pkg.go.dev/github.com/pipeshub-ai/pipeshub-sdk-go/v3">
+    `github.com/pipeshub-ai/pipeshub-sdk-go/v3`, a Go module.
   </Card>
 </CardGroup>
 
@@ -32,7 +32,7 @@ npm add @pipeshub-ai/sdk
 ```
 
 ```bash Go
-go get github.com/pipeshub-ai/pipeshub-sdk-go/v2
+go get github.com/pipeshub-ai/pipeshub-sdk-go/v3
 ```
 </CodeGroup>
 
@@ -70,8 +70,8 @@ const pipeshub = new Pipeshub({
 import (
 	"os"
 
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 s := pipeshub.New(
@@ -240,6 +240,20 @@ Every endpoint page in the API reference has a Python, TypeScript and Go example
 ## Versions
 
 The three SDKs are released together with the same version number. These docs describe the latest release. The changes in each release are on the releases page of each SDK: [Python](https://github.com/pipeshub-ai/pipeshub-sdk-python/releases), [TypeScript](https://github.com/pipeshub-ai/pipeshub-sdk-typescript/releases), [Go](https://github.com/pipeshub-ai/pipeshub-sdk-go/releases).
+
+<Accordion title="Upgrading from 2.x to 3.x">
+SDK 3.x is made for PipesHub 2.0. It works with other releases too, but logs a warning, and calls that the release does not have fail.
+
+- **Go module path.** The Go module moved to `github.com/pipeshub-ai/pipeshub-sdk-go/v3`. Update your imports.
+- **Chat and agents need a person's token.** An app's own `client_credentials` token now gets a `403`. Use a [personal access token](/developer/personal-access-tokens), or an OAuth token a person signed in for. Search still works with it.
+- **Personal access tokens always expire.** `"never"` is no longer accepted when you create one.
+- **Connector credentials need a signed-in session.** Creating or changing them with a personal access token or an OAuth access token gets a `403`.
+- **Stored secrets come back hidden.** Reading an OAuth app or a web search provider returns a placeholder instead of the secret.
+- **Deleting from a collection is permanent.** Collections have no trash any more.
+- **A failed chat raises an error.** Before, it returned a normal answer that contained the error.
+
+Some errors also have another status, and some fields can be missing. The full list, with the exact method names, is in each SDK's changelog: [Python](https://github.com/pipeshub-ai/pipeshub-sdk-python/blob/main/CHANGELOG.md), [TypeScript](https://github.com/pipeshub-ai/pipeshub-sdk-typescript/blob/main/CHANGELOG.md), [Go](https://github.com/pipeshub-ai/pipeshub-sdk-go/blob/main/CHANGELOG.md).
+</Accordion>
 
 <Accordion title="Upgrading from 1.x to 2.x">
 - **Retrieval.** `semanticSearch.retrieve` was added.

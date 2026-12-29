@@ -114,6 +114,18 @@ Replace `3000` with your `APP_PORT` if you changed it.
     If `/etc/docker/daemon.json` contains `"iptables": false`, Docker is not routing container traffic. Remove that setting and restart Docker.
   </Accordion>
 
+  <Accordion title="PipesHub cannot reach Ollama or LM Studio on the same machine">
+    On Linux, the host firewall drops traffic from Docker's networks, and a model server that listens only on `127.0.0.1` turns containers away. Test from inside the container:
+
+    ```bash
+    docker compose -p pipeshub-ai exec -T pipeshub-ai curl -sS -o /dev/null -m 5 -w '%{http_code}\n' http://host.docker.internal:11434/api/tags
+    ```
+
+    For LM Studio, test `http://host.docker.internal:1234/v1/models` instead.
+
+    Anything other than `200` is explained, with the fix, in [Local models on a Linux Docker host](/ai-models/local-models-on-linux).
+  </Accordion>
+
   <Accordion title="First-run setup stops with &quot;Scopes not allowed for this app: code:read&quot;">
     `MCP_SCOPES` is set in `.env` without `code:read`. Add it, or remove the line to use the default. See [Upgrading to 1.0](/deployment/upgrade-to-1-0).
   </Accordion>

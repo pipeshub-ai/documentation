@@ -13,7 +13,7 @@ PipesHub 1.0 migrates the graph database one way, changes some defaults and remo
     On first start, 1.0 migrates the graph database (Neo4j or ArangoDB) to a new model for hierarchy and permissions. **A release older than 1.0.0 cannot read the migrated graph**, so the only way back is a restore. Follow [Backup and restore](/deployment/backup-restore) and keep `.env` with the backup.
   </Step>
   <Step title="Check how people sign in">
-    If your workspace used SAML or generic OAuth sign-in, read [Authentication](/auth) first. Some people may need to set a password.
+    If your workspace used generic OAuth sign-in, read [Authentication](/auth) first: some people may need to set a password. SAML sign-in is kept, and needs a license key that covers it; see [SAML SSO](/auth/saml).
   </Step>
   <Step title="Check MCP_SCOPES">
     If `.env` or your Helm values set `MCP_SCOPES` explicitly, add `code:read`. Without it, first-run setup stops with "Scopes not allowed for this app: code:read". If you never set it, do nothing.
@@ -98,7 +98,7 @@ These stay off: `HIGH_ACCURACY_MODE` and the experimental knowledge-base push. S
 ## Removed
 
 - `DEFER_EXTRACTION`. It did nothing.
-- `SAML_SP_ENTITY_ID` no longer has any effect. You can leave it in `.env`.
+- `SAML_SP_ENTITY_ID` had no effect in 1.0. SAML sign-in uses it again, with a license key: it sets the entity ID your identity provider expects, and `FRONTEND_PUBLIC_URL` is used when it is not set.
 - The **Container Permission Filter** Labs setting.
 - Some API routes. `POST /connectors/:connectorId/filters` is deprecated in favour of `PUT /connectors/:connectorId/config/filters-sync`. See the [release notes](/changelog/platform/1.0.0) for the full list.
 

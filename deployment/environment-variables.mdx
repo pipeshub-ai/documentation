@@ -55,7 +55,7 @@ The installer generates all of these. Set them yourself only if you write `.env`
 | `ALLOWED_ORIGINS` | Browser origins allowed to call the API, comma-separated. Default: empty. |
 | `IMAGE_TAG` | Image tag for the app and sandbox images. `env.template` and the `slim` and `eval` installs use `slim`. Default: `latest`. |
 | `COMPOSE_PROJECT_NAME` | Docker Compose project. Volume names start with it. The installer writes it; `--stop` and `--uninstall` read it. Default: `pipeshub-ai`. |
-| `COMPOSE_PROFILES` | Which optional containers start. See [Backends](#backends). Default: `graph-neo4j,sandbox` in `env.template`. |
+| `COMPOSE_PROFILES` | Which optional containers start. See [Backends](#backends). Default: `graph-neo4j,sandbox,sandbox-broker` in `env.template`. |
 | `TELEMETRY_COLLECTION_FLAG` | `false` turns off telemetry collection in every service. Default: empty (on). |
 | `LOG_MAX_SIZE`, `LOG_MAX_FILE` | Docker log rotation for the app container. Default: `20m`, `15`. |
 
@@ -72,7 +72,7 @@ The installer generates all of these. Set them yourself only if you write `.env`
 | `MCP_SCOPES` | OAuth scopes for MCP access, comma-separated. If you set it, include `code:read`, or first-run setup stops with "Scopes not allowed for this app: code:read". Default: the fixed list in `env.template`, which includes `code:read`. |
 | `PIPESHUB_ENABLE_DCR` | `false` turns off OAuth dynamic client registration (RFC 7591). Default: empty (on). |
 | `PIPESHUB_ENABLE_DEVICE_GRANT` | `false` turns off the OAuth device authorization grant (RFC 8628). Default: empty (on). |
-| `HIDE_SECRET_CONFIG` | `true` masks secrets, including sign-in and OAuth app secrets, in settings responses until revealed. Default: `false`. |
+| `HIDE_SECRET_CONFIG` | Masks stored secrets, including sign-in and OAuth app secrets, in settings responses until an admin reveals them. `false` returns them in clear text. Default: `true` (`false` before 2.0). |
 
 ## Rate limits and proxies
 
@@ -98,7 +98,7 @@ Each backend variable must agree with `COMPOSE_PROFILES`. A backend whose profil
 | `MESSAGE_BROKER` | Message broker: `redis` (Redis Streams) or `kafka`. Default: `redis`. Profile: `broker-kafka` for `kafka`. |
 | `VECTOR_COLLECTION_STRATEGY` | `single` puts all records in one Qdrant collection; `per_connector_type` uses one per connector type. Do not change it on an existing install: the services stop at startup. Default: `single`. |
 
-Other profiles: `sandbox` (coding sandbox; leave it out for `eval`), `search-searxng` (needs `SEARXNG_SECRET`) and `fetch-crawl4ai` (needs `CRAWL4AI_API_TOKEN`). See [Web Search](/web-search).
+Other profiles: `sandbox` and `sandbox-broker` (coding sandbox, used together; leave both out for `eval`), `postgres` and `postgres-migrate` (PostgreSQL), `search-searxng` (needs `SEARXNG_SECRET`) and `fetch-crawl4ai` (needs `CRAWL4AI_API_TOKEN`). See [Web Search](/web-search).
 
 ### Redis Streams
 

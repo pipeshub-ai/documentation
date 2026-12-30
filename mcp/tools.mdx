@@ -6,7 +6,7 @@ icon: "toolbox"
 
 Reference for the tools exposed by the PipesHub MCP server. These tools let an AI client (Cursor, Claude Code, Gemini CLI, Claude.ai, LibreChat, etc.) talk to PipesHub: search and chat over the org's indexed documents, look up people and groups, download files, and talk to configured PipesHub agents.
 
-The server exposes **eleven** tools: the seven below plus the four in [Filling a workspace](#filling-a-workspace). When the signed-in user has an indexed code repository and the token holds `code:read`, it also offers the ten [`pipeshub_code_*` tools](#code-graph-tools). Each tool wraps several lower-level API calls so the LLM gets a single, well-shaped response. This page follows the package's [TOOLS.md](https://github.com/pipeshub-ai/mcp-server/blob/main/TOOLS.md).
+The server exposes **eleven** tools: the seven below plus the four in [Filling a workspace](#filling-a-workspace). A client that shows [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview), such as Claude.ai, also gets [`pipeshub_show_citations`](#pipeshub_show_citations). When the signed-in user has an indexed code repository and the token holds `code:read`, it also offers the ten [`pipeshub_code_*` tools](#code-graph-tools). Each tool wraps several lower-level API calls so the LLM gets a single, well-shaped response. This page follows the package's [TOOLS.md](https://github.com/pipeshub-ai/mcp-server/blob/main/TOOLS.md).
 
 <Note>
   Searching and reading records (`pipeshub_search`, then `pipeshub_get_record_content`) is the recommended default for a client that can call tools. `pipeshub_chat` is optional: use it when the client cannot run its own search-and-read loop, when you want PipesHub's own assistant to write the answer, or to talk to a configured agent. On the local server, set `PIPESHUB_MCP_CHAT=off` to leave it (and `pipeshub_agents`) out.
@@ -138,6 +138,22 @@ List the PipesHub **agents** configured for this org. To converse with one, take
 
 **Route on `toolsets` / `knowledge`, not the name.** (`toolsets` lists the agent's actions; the API still calls them toolsets.) Match the request to the agent whose tools can actually perform it. The list may be empty. For plain Q&A, use `pipeshub_chat` without `agentId`.
 
+## `pipeshub_show_citations`
+
+Show the user the sources of an answer as a citation card, with a preview of each cited passage. The agent calls it once, after searching and reading and before it writes the answer.
+
+| Argument | Description |
+|---|---|
+| `citations`<br/>*object[], required* | 1 to 30 passages, in the order the answer numbers them ([1], [2], …). Each has a `cite` (the code a search passage or record read returned, copied exactly) and a `quote` (the passage text; past 500 characters it is cut). |
+
+Opening a citation shows the cited record: a PDF at the cited page with the passage highlighted, a spreadsheet at the cited row, a Word document with the passage highlighted, and the quote for other types.
+
+**Only for clients that show MCP Apps.** A client that does not show them is not offered this tool, and its search and read results carry no `cite` codes. A second tool, `pipeshub_preview_record`, is used by the card itself; agents do not call it.
+
+<Note>
+  Claude.ai opens the card only when the user asks for it. See [Showing citations in Claude.ai](/mcp/claude-ai#showing-citations-in-claude-ai).
+</Note>
+
 ## Filling a workspace
 
 These tools take an empty workspace to a searchable one. `pipeshub_create_collection` and `pipeshub_upload` need the `kb:write` and `kb:upload` scopes. `pipeshub_add_web_source` also needs `connector:write` and `connector:sync`. On a new install, agent logins get all four by default, and so does a personal access token created through the API without `scopes`. A token created in the panel starts with the reading scopes ticked, plus `semantic:write`, `openid`, `profile` and `email`, so tick these four before **Create token**. On an upgraded instance, see [Customizing Default Scopes](/mcp/overview#customizing-default-scopes). A token without them is not offered the tools that need them. The local stdio server leaves out every tool that writes with `--scope read`.
@@ -230,7 +246,7 @@ Cross-file call and import edges are resolved for Python, JavaScript, TypeScript
 | `semantic:write` | `pipeshub_search` |
 | `conversation:chat` | `pipeshub_chat` |
 | `agent:read`, `agent:execute` | `pipeshub_agents`, `pipeshub_sources`, `pipeshub_chat` with an agent |
-| `kb:read`, `connector:read`, `config:read` | `pipeshub_sources`, `pipeshub_get_record_content`, `pipeshub_download_record`, `pipeshub_indexing_status` |
+| `kb:read`, `connector:read`, `config:read` | `pipeshub_sources`, `pipeshub_get_record_content`, `pipeshub_download_record`, `pipeshub_indexing_status`, `pipeshub_show_citations` |
 | `kb:write`, `kb:upload` | `pipeshub_create_collection`, `pipeshub_upload` |
 | `connector:write`, `connector:sync` | `pipeshub_add_web_source` |
 | `user:read`, `team:read`, `usergroup:read` | `pipeshub_directory` |

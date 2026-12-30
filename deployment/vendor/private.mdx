@@ -8,7 +8,7 @@ PipesHub is designed to run entirely inside your own network. Nothing about the 
 
 ## Requirements
 
-- A Linux host with Docker and Compose 2.20 or later.
+- A Linux host with Docker and Compose 2.29.1 or later.
 - 4 CPU cores and a 16 GB-class machine. The installer stops below 4 cores, and warns below 16 GB of RAM or 20 GB of free disk. Leave more disk for your indexed content. See [System Requirements](/deployment/system-requirements).
 - Internal DNS pointing a hostname at the machine.
 - A TLS certificate, from your internal certificate authority or a public one.
@@ -23,45 +23,36 @@ curl -fsSL https://get.pipeshub.com/install | bash
 
 ## Air-gapped installation
 
-On a host with no internet access, use the `full` deployment type. Use an image tag without `-slim`, such as `1.3.0`: it has the embedding model built in. The slim images download the model on first use and cannot do that offline.
+Each release from 2.0 has an **offline bundle** for each processor type (`amd64` and `arm64`). It holds every image of a default install and the installer. The app image in it has the embedding model built in.
 
-**On a machine that does have access,** download the deployment files for a release and save the images. Set `REF` to the release you want, and `TAG` to the same number without the `v`:
+An install from the bundle keeps its data in MongoDB and Neo4j, not PostgreSQL.
 
-```bash
-REF=v1.3.0
-TAG=1.3.0
-mkdir pipeshub && cd pipeshub
-curl -fsSLO https://raw.githubusercontent.com/pipeshub-ai/pipeshub-ai/$REF/deployment/docker-compose/docker-compose.yml
-curl -fsSLO https://raw.githubusercontent.com/pipeshub-ai/pipeshub-ai/$REF/deployment/docker-compose/install.sh
-chmod +x install.sh
+<Steps>
+  <Step title="Download the bundle">
+    On a machine with internet access, open the [release](https://github.com/pipeshub-ai/pipeshub-ai/releases/latest) and download these files into one folder. For 2.0.0 on `amd64` they add up to about 5 GB:
 
-docker pull pipeshubai/pipeshub-ai:$TAG
-docker pull pipeshubai/pipeshub-sandbox:$TAG
-docker pull mongo:8.0.17
-docker pull redis:7.4-bookworm
-docker pull qdrant/qdrant:v1.15
-docker pull neo4j:5.26.0
+    - every file whose name starts with `pipeshub-offline-<version>-<arch>`
+    - `sigstore-trusted-root.json`
+  </Step>
+  <Step title="Copy the folder to the host">
+    The host needs Docker, Compose 2.29.1 or later, and [`cosign`](https://docs.sigstore.dev/cosign/system_config/installation/) 2.4 or later, which checks that the files come from PipesHub.
+  </Step>
+  <Step title="Check the files and unpack the installer">
+    Follow [the check in the air-gapped guide](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/docs/agent-harness-v2/guides/air-gapped-install.md#docker-compose). Read the checksum it needs on github.com, not from a copy that came with the bundle. Its last command unpacks the installer.
+  </Step>
+  <Step title="Install">
+    ```bash
+    cd deployment/docker-compose
+    ./install.sh --offline-bundle /path/to/pipeshub-offline-<version>-<arch>.manifest
+    ```
 
-docker save -o pipeshub-images.tar \
-  pipeshubai/pipeshub-ai:$TAG pipeshubai/pipeshub-sandbox:$TAG \
-  mongo:8.0.17 redis:7.4-bookworm qdrant/qdrant:v1.15 neo4j:5.26.0
-```
+    The installer checks the signature and every file, loads the images, and starts PipesHub without pulling anything. When it finishes, it shows the **setup token**, which you need to create the first account.
+  </Step>
+</Steps>
 
-These image versions are the ones in the Compose file for that release; check `docker-compose.yml` if you use a different one. If you choose ArangoDB instead of Neo4j, save `arangodb:3.12.4`; for etcd as the key-value store, save `quay.io/coreos/etcd:v3.5.17`; for Kafka instead of Redis Streams, save `confluentinc/cp-zookeeper:7.9.0` and `confluentinc/cp-kafka:7.9.0`.
+To pull from a private registry instead, see the [air-gapped guide](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/docs/agent-harness-v2/guides/air-gapped-install.md#docker-compose).
 
-The sandbox image is only needed if agents should run code. To leave it out, install the `eval` type with the same image (`PIPESHUB_DEPLOY_TYPE=eval ./install.sh --version 1.3.0 --no-pull`).
-
-**On the air-gapped host,** copy the `pipeshub` directory and `pipeshub-images.tar` across, then load the images and install without pulling:
-
-```bash
-docker load -i pipeshub-images.tar
-cd pipeshub
-PIPESHUB_DEPLOY_TYPE=full ./install.sh --version 1.3.0 --no-pull
-```
-
-`--no-pull` tells the installer to use the images already present. `--version` must match the tag you saved; otherwise the installer looks for an image you do not have.
-
-After the install, set `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1` in `.env` and run `docker compose -p pipeshub-ai up -d`, so the model libraries do not try to reach the internet. See [Environment Variables](/deployment/environment-variables#air-gapped-hosts).
+After the install, set `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1` in `.env` and run `./install.sh --no-pull`, so the model libraries do not try to reach the internet. See [Environment Variables](/deployment/environment-variables#air-gapped-hosts).
 
 ## Choosing models
 
@@ -89,7 +80,7 @@ If you terminate TLS with a certificate from an internal certificate authority, 
 | `./install.sh --upgrade` | Recreates the containers using the current images |
 | `./install.sh --uninstall` | Stops PipesHub and **deletes all data** |
 
-On an air-gapped host, `--upgrade` will not find new images. Bring over the new release's files as well as its images: repeat the [download steps](/deployment/vendor/private#air-gapped-installation) for the new release, and replace `docker-compose.yml` and `install.sh` on the host. Keep `.env`, and save a copy of either file first if you edited it. Load the new images with `docker load`, then name their tag: `./install.sh --upgrade --version <tag> --no-pull`. Without `--version` the installer keeps the tag saved in `.env`, and starts the old release again. Before upgrading from 0.x, read [Upgrading to 1.0](/deployment/upgrade-to-1-0).
+On an air-gapped host, `--upgrade` will not find new images. Load them with `docker load` first, then run `./install.sh --upgrade --no-pull` from the new release's files. From 1.x to 2.0 this includes five in-between Qdrant versions, because Qdrant moves its data one version at a time: the [air-gapped guide](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/docs/agent-harness-v2/guides/air-gapped-install.md#docker-compose) lists them. Before upgrading from 1.x, read [Upgrading to 2.0](/deployment/upgrade-to-2-0); from 0.x, also read [Upgrading to 1.0](/deployment/upgrade-to-1-0).
 
 For backup and restore, see [Backup and Restore](/deployment/backup-restore).
 

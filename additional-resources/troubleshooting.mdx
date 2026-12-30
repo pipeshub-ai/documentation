@@ -19,7 +19,7 @@ docker compose -p pipeshub-ai ps
 docker compose -p pipeshub-ai logs -f pipeshub-ai
 
 # Logs of one data store
-docker compose -p pipeshub-ai logs --tail 40 mongodb
+docker compose -p pipeshub-ai logs --tail 40 postgres   # or mongodb, neo4j, qdrant, redis
 ```
 
 Replace `3000` with your `APP_PORT` if you changed it.
@@ -27,6 +27,24 @@ Replace `3000` with your `APP_PORT` if you changed it.
 ## Install and start
 
 <AccordionGroup>
+  <Accordion title="Sign-up asks for a setup token, or says &quot;This setup token is not correct&quot;">
+    From 2.0, creating the first account needs a token that only the person who runs the server can read. Run one of these in the install directory:
+
+    ```bash
+    # The installer saves it here
+    grep '^PIPESHUB_SETUP_TOKEN=' .env
+
+    # If that is empty, the app writes one to its log until the first account exists
+    docker compose -p pipeshub-ai logs pipeshub-ai | grep "Setup token"
+    ```
+
+    On Kubernetes, see [Create the first account](/deployment/kubernetes#install). If you changed the token in `.env`, run `./install.sh --no-pull` so that the app reads the new one.
+  </Accordion>
+
+  <Accordion title="PipesHub does not open from another computer">
+    An install made without a public URL can only be opened on the machine it runs on. Put HTTPS in front of it and set its public URL: see [Serving it over HTTPS](/deployment/overview#serving-it-over-https). If the proxy runs on another machine, also set `APP_BIND_ADDRESS=0.0.0.0` in `.env` and run `./install.sh --no-pull`.
+  </Accordion>
+
   <Accordion title="White or blank screen after deploying to a server">
     You are opening PipesHub over plain HTTP from a hostname. Browsers block features PipesHub needs unless the page is on HTTPS or `localhost`. Put a TLS-terminating reverse proxy in front of it and set the public HTTPS URL. See [Serving it over HTTPS](/deployment/overview#serving-it-over-https).
   </Accordion>
@@ -64,7 +82,7 @@ Replace `3000` with your `APP_PORT` if you changed it.
     docker inspect <container> --format 'exit={{.State.ExitCode}} oom={{.State.OOMKilled}}'
     ```
 
-    Free memory, or move to the lighter `slim` type, which drops Kafka and Zookeeper: `./install.sh --reconfigure`. For MongoDB, raise `MONGO_CACHE_GB` and `MONGO_MEMORY_LIMIT` together.
+    Free memory, or give Docker more. For PostgreSQL, raise `PG_MEMORY_LIMIT` and `PG_SHARED_BUFFERS` together. For MongoDB, raise `MONGO_CACHE_GB` and `MONGO_MEMORY_LIMIT` together.
   </Accordion>
 
   <Accordion title="MongoDB keeps restarting (exit 139)">

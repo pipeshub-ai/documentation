@@ -1,20 +1,21 @@
 ---
 title: "External services"
-description: "The databases and brokers PipesHub uses: the knowledge graph, Qdrant, MongoDB, Redis, and optional Kafka and etcd."
+description: "The databases and brokers PipesHub uses: PostgreSQL, Qdrant and Redis, and the other options: MongoDB, Neo4j, ArangoDB, Kafka and etcd."
 ---
 
 This page describes the databases and brokers along the bottom of the [system overview](/system-overview) diagram. A default install starts these services for you. Use this page to learn what each service is for, and when you would switch to the other option.
 
 The sections follow the same order as the diagram: search data, application data, then how services pass work to each other and where configuration is stored.
 
-## Knowledge graph ([Neo4j](https://neo4j.com/) or [ArangoDB](https://www.arangodb.com/))
+## Knowledge graph ([PostgreSQL](https://www.postgresql.org/), [Neo4j](https://neo4j.com/) or [ArangoDB](https://www.arangodb.com/))
 
 The knowledge graph is how PipesHub stores that a Slack thread, a Drive file, and a person belong together. Permission checks and citations follow those links.
 
-You choose one graph database with the `DATA_STORE` environment variable. Application services talk to a graph abstraction, so the product behaves the same on either backend.
+Application services talk to a graph abstraction, so the product behaves the same on each of them.
 
-- **Neo4j** is the default (`DATA_STORE=neo4j`). The default install, `backend/env.template`, and the Helm chart all use Neo4j.
-- **ArangoDB** is the other option (`DATA_STORE=arangodb`). If an existing install already has an ArangoDB data volume, the installer keeps ArangoDB.
+- **PostgreSQL** is what the installer sets up for a new install, from 2.0.
+- **Neo4j** (`DATA_STORE=neo4j`) is used by the Helm chart, the offline bundle and the `eval` type, and by installs made before 2.0.
+- **ArangoDB** (`DATA_STORE=arangodb`) is the other option. If an existing install already has an ArangoDB data volume, the installer keeps ArangoDB.
 
 ## Vector search ([Qdrant](https://qdrant.tech/))
 
@@ -22,13 +23,13 @@ After Indexing parses a document, an embedding model turns each chunk of text in
 
 A default install uses Qdrant. The application also supports OpenSearch and Redis (`VECTOR_DB_TYPE=opensearch` or `VECTOR_DB_TYPE=redis`). Those values apply only when the app container receives `VECTOR_DB_TYPE`. The default Docker Compose file does not pass that variable, so Qdrant stays in use unless you add it to the service environment.
 
-## Application data ([MongoDB](https://www.mongodb.com/))
+## Application data ([PostgreSQL](https://www.postgresql.org/) or [MongoDB](https://www.mongodb.com/))
 
-MongoDB stores application data that is not part of the knowledge graph: sessions, file metadata, and similar state.
+This database stores application data that is not part of the knowledge graph: sessions, file metadata, and similar state. A new install uses the same PostgreSQL server as the graph. MongoDB is used where the graph is on Neo4j or ArangoDB. See [Choosing your databases](/deployment/overview#choosing-your-databases).
 
 ## Files
 
-The contents of files are not stored in MongoDB. They live on local disk, S3, or Azure Blob, through the [storage](/system-overview/storage) module in the API.
+The contents of files are not stored in either database. They live on local disk, S3, or Azure Blob, through the [storage](/system-overview/storage) module in the API.
 
 ## How services hand work to each other
 

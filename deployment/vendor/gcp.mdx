@@ -12,8 +12,7 @@ This guide will walk you through deploying PipesHub on Google Cloud Platform (GC
 
 PipesHub uses a modern, distributed database architecture:
 
-- **MongoDB**: Primary document store for user data, configurations, and metadata
-- **Neo4j**: Graph database for relationships and complex queries
+- **PostgreSQL**: Documents (user data, chats and metadata) and the knowledge graph. If you choose `classic` data stores in the installer, MongoDB and Neo4j are used instead
 - **Qdrant**: High-performance vector database for semantic search and AI embeddings
 - **Redis**: In-memory cache for session management and real-time data, and the default message broker / KV store
 - **Kafka** (optional): Used instead of Redis as the message broker, if selected during installation
@@ -25,7 +24,7 @@ Before you begin, ensure your VM meets these specifications:
 - **CPU**: 4 cores (minimum; the installer stops on fewer)
 - **RAM**: 16 GB (minimum for the `slim` and `full` deployments)
 - **Storage**: 100 GB SSD or higher (recommended; the installer itself only warns below 20 GB free)
-  - PipesHub uses multiple databases (MongoDB, Neo4j, Qdrant, Redis, and optionally Kafka)
+  - PipesHub uses multiple databases (PostgreSQL, Qdrant, Redis, and optionally Kafka)
   - Storage requirements grow with indexed documents and vector embeddings
 - **OS**: Ubuntu 22.04 LTS or 24.04 LTS (recommended)
 
@@ -82,7 +81,7 @@ Choose an instance type based on your workload requirements:
 The two checkboxes above (**Allow HTTP traffic** and **Allow HTTPS traffic**) open ports `80` and `443`. That is all PipesHub needs from the internet. Keep SSH limited to your own addresses.
 
 <Warning>
-**Do not add a rule that opens port 3000 to the internet.** Until the first account exists, anyone who can reach PipesHub can create it and becomes the administrator. You create that account over an SSH tunnel, below.
+**Do not add a rule that opens port 3000 to the internet.** Sign-in would travel unencrypted, and on releases before 2.0 the first visitor could become the administrator. You create that account over an SSH tunnel, below.
 </Warning>
 
   </Step>
@@ -218,7 +217,7 @@ Do this now, before PipesHub has a public hostname. On your own computer, open a
 gcloud compute ssh your-instance-name --zone=your-zone -- -L 3000:localhost:3000
 ```
 
-Then open `http://localhost:3000` and complete the [onboarding](/onboarding). Anyone who reaches PipesHub before you do can create the administrator account. See [Create the first account](/deployment/overview#create-the-first-account).
+Then open `http://localhost:3000` and complete the [onboarding](/onboarding). The page asks for the setup token, which the installer showed when it finished. See [Create the first account](/deployment/overview#create-the-first-account).
 
   </Step>
 
@@ -292,16 +291,17 @@ Once deployed, access PipesHub at:
 - **HTTPS** (production): `https://your-domain.com`
 
 <Note>
-The first startup may take a few minutes as Docker pulls images and initializes the databases (MongoDB, the graph DB, Qdrant, Redis, and any optional components you selected).
+The first startup may take a few minutes as Docker pulls images and initializes the databases (PostgreSQL, Qdrant, Redis, and any optional components you selected).
 </Note>
 
 ## Post-Deployment Configuration
 
 After accessing PipesHub for the first time:
 
-1. Complete the **onboarding setup**, if you have not already
-2. Configure your AI models and connectors
-3. Set up user management and permissions
+1. Create the first account. The page asks for the **setup token**, which the installer shows when it finishes
+2. Complete the **onboarding setup**
+3. Configure your AI models and connectors
+4. Set up user management and permissions
 
 For detailed onboarding instructions, see the [Onboarding Guide](/onboarding).
 
@@ -356,8 +356,7 @@ sudo docker compose -p pipeshub-ai logs -f
 sudo docker compose -p pipeshub-ai logs -f pipeshub-ai
 
 # Databases
-sudo docker compose -p pipeshub-ai logs -f mongodb
-sudo docker compose -p pipeshub-ai logs -f neo4j
+sudo docker compose -p pipeshub-ai logs -f postgres   # or mongodb and neo4j
 sudo docker compose -p pipeshub-ai logs -f qdrant
 sudo docker compose -p pipeshub-ai logs -f redis
 ```

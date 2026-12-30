@@ -19,7 +19,7 @@ This page is for a self-hosted instance. If they have no instance yet and want n
 ## What this costs
 
 - Docker is already up (30–60 minutes and ~16 GB RAM are the install, not this script).
-- The human still creates a **gitignored env file** with the account password and LLM key (or Ollama). Do not paste those into chat.
+- The human still creates a **gitignored env file** with the account password, the **setup token** and the LLM key (or Ollama). The installer prints the setup token when it finishes and saves it as `PIPESHUB_SETUP_TOKEN` in the install's `.env`; the script needs it under the same name. Do not paste those into chat.
 - Connector OAuth stays in a **browser**. For something to search without connecting anything, set `PIPESHUB_DEMO_DATA=1` to load the [Acme Corp demo data](/demo-data); otherwise use a Knowledge Base upload or Local FS.
 
 ## What the agent may do
@@ -36,7 +36,7 @@ From a clone, compose files live under `deployment/docker-compose/` (run from th
   --token-file "$HOME/.config/pipeshub/token"
 ```
 
-The script refuses a public DNS origin unless they set `PIPESHUB_ALLOW_NONLOCAL=1`, and that origin must still be `https://`. Keep first-run on **localhost** — `POST /api/v1/org` is whoever-reaches-it-first.
+The script refuses a public DNS origin unless they set `PIPESHUB_ALLOW_NONLOCAL=1`, and that origin must still be `https://`. Keep first-run on **localhost**: `POST /api/v1/org` carries the setup token and the admin password. On releases up to 1.3.0 there is no setup token, so whoever reaches it first can claim the instance.
 
 It mints these scopes: `conversation:chat`, `semantic:write`, `kb:read`, `user:read`, `connector:read`. It does **not** omit `scopes` (that would grant every `MCP_SCOPES` entry). It `PUT`s onboarding status to `configured` so the dashboard is not the wizard.
 

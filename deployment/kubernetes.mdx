@@ -139,6 +139,7 @@ ingress:
 config:
   frontendPublicUrl: https://pipeshub.example.com
   allowedOrigins: https://pipeshub.example.com
+  sandboxMode: broker
 sandbox:
   dind:
     enabled: true
@@ -173,7 +174,7 @@ helm upgrade --install pipeshub-ai ./deployment/helm/pipeshub-ai \
   --set image.tag=2.0.0
 ```
 
-The chart refuses to install with the default coding sandbox (`docker`) unless it has a Docker daemon. `sandbox.dind.enabled: true` adds one as a sidecar, which needs a privileged container. Instead, set `config.dockerHost` to a daemon you run, or set `config.sandboxMode: e2b`. See [Other settings](/deployment/kubernetes#other-settings).
+Agents run code in sandboxes, which need a Docker daemon. `sandbox.dind.enabled: true` adds one in a privileged container, and `sandboxMode: broker` puts it in a pod of its own, away from the app's secrets. The chart refuses a new install that enables the daemon without choosing a mode. Instead, set `config.dockerHost` to a daemon you run, or set `config.sandboxMode: e2b`. See [Other settings](/deployment/kubernetes#other-settings).
 
 Set `global.storageClass` for the databases and `persistence.storageClass` for the shared app volume, which must be ReadWriteMany, for example Longhorn for the first and CephFS or NFS for the second.
 
@@ -196,7 +197,7 @@ Some passages in the guide are for images up to 1.3.0, such as the settings `ima
 
 ## Before you uninstall
 
-`helm uninstall` keeps the Secret `pipeshub-ai-secrets` (the encryption key), the app's volume and the database volumes. It deletes the other Secrets the chart made, such as `pipeshub-ai-mongodb` and `pipeshub-ai-redis`. If you install again under the same name and namespace, use the same passwords and the same `secretKey`, or leave `secretKey` empty to reuse the kept one.
+`helm uninstall` keeps the Secret `pipeshub-ai-secrets` (the encryption key), the app's volume and the database volumes, with one exception: a **standalone MongoDB**, as releases upgraded from the 1.3.0 local preset have, keeps its volume only with `mongodb.persistence.resourcePolicy=keep`. If you did not set that during the upgrade, run an upgrade with it before you uninstall, or the application database can be deleted. It deletes the other Secrets the chart made, such as `pipeshub-ai-mongodb` and `pipeshub-ai-redis`. If you install again under the same name and namespace, use the same passwords and the same `secretKey`, or leave `secretKey` empty to reuse the kept one.
 
 Releases installed with chart 1.3.0 or earlier are different: there, uninstalling also deletes the encryption key, the app's volume and, with the local preset, the MongoDB volume. Save everything first.
 
@@ -311,13 +312,16 @@ Read [Upgrading to 2.0](/deployment/upgrade-to-2-0) first, and from 0.x also [Up
    FLAGS=(-f ./deployment/helm/pipeshub-ai/values-local.yaml -f pipeshub-secrets.yaml
      --set image.tag=2.0.0
      --set messageBroker.type=kafka
-     --set mongodb.architecture=standalone)
+     --set mongodb.architecture=standalone
+     --set mongodb.persistence.resourcePolicy=keep)
    ```
 
    - `messageBroker.type=kafka` keeps the Kafka that the 1.3.0 presets installed. The new presets use Redis Streams, and moving an existing release to it is not supported yet: without this flag the upgrade is refused.
-   - `mongodb.architecture=standalone` keeps the single MongoDB of the local preset. Leave it out for the other presets. You can [convert it to a replica set](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/deployment/helm/pipeshub-ai/README.md#standalone-mongodb-to-a-replica-set) later.
+   - `mongodb.architecture=standalone` keeps the single MongoDB of the local preset. `resourcePolicy=keep` makes `helm uninstall` leave its volume, which holds the application database. Leave both out for the other presets. You can [convert it to a replica set](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/deployment/helm/pipeshub-ai/README.md#standalone-mongodb-to-a-replica-set) later.
 
-Keep passing the last two settings on every later upgrade, or put them in your values file.
+5. **Cloud preset only: remove the MongoDB arbiter** right after the loop, with the steps in [Upgrading a release that runs an arbiter](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/deployment/helm/pipeshub-ai/README.md#upgrading-a-release-that-runs-an-arbiter-cloud-ha-openshift). The 1.3.0 cloud preset had one and 2.0.0 does not. Until you remove it from the replica set, MongoDB stops accepting writes as soon as one member is down.
+
+Keep passing the Kafka and MongoDB settings on every later upgrade, or put them in your values file.
 
 ### Later upgrades
 
@@ -376,7 +380,7 @@ If the counts differ, copy that pod again. If the folder is missing or a command
 
 Copy from all the pods without delay. Then list them again, compare with your first list, and copy from any you have not copied yet. If a pod from the first list went away before you copied it, its files are lost. Keep every folder as it is. If two folders hold the same path with different content (`diff -rq <folder-a> <folder-b>` shows it), keep both and never copy one over the other.
 
-Uploads are in the folder named after the mount name in your storage settings (`PipesHub` by default). The commands copy the whole `.local` folder, so they work with any name. A new pod does not get the files back, and copying them into the new volume is not enough: each document records the full path of its file. [The chart's guide](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/deployment/helm/pipeshub-ai/README.md#app-pod-count) explains this under **Upgrading**.
+Uploads are in the folder named after the mount name in your storage settings (`PipesHub` by default). The commands copy the whole `.local` folder, so they work with any name. A new pod does not get the files back, and copying them into the new volume is not enough: each document records the full path of its file. [The chart's guide](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/deployment/helm/pipeshub-ai/README.md?plain=1#L253-L263) explains this.
 
 ## Backup and restore
 
@@ -393,7 +397,7 @@ Save all of these, from the same point in time:
 
 List the claims with `kubectl get pvc -n pipeshub`. For a consistent set of volume snapshots, stop writes first: note the replica counts, scale the app to zero and wait for its pods to go, then scale the database StatefulSets to zero, and any database Deployments (`kubectl get deployment` lists them).
 
-On chart 1.3.0 or earlier with Local storage, scaling the app down deletes the uploaded files: copy them out first.
+**On chart 1.3.0 or earlier with Local storage, do not scale the app down.** That deletes the uploaded files. [Copies](/deployment/kubernetes#copy-local-storage-files) keep their content safe, but scaling up again does not bring them back in the app. Copy the files out, then take the snapshots while the app runs, and treat those as crash-consistent.
 
 ```bash
 kubectl get deployment,statefulset -n pipeshub

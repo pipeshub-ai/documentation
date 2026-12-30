@@ -36,10 +36,10 @@ You do not need `pipeshub_hf_cache` (downloaded models) or `neo4j_logs`. The `sl
 
 `scripts/pipeshub-backup.sh` stops PipesHub, copies every data volume and `.env`, and starts PipesHub again. Stopping it keeps the databases consistent with each other. Plan for a few minutes of downtime.
 
-An install made from a clone of the repository or from the offline bundle already has the script. If you installed with the one-line installer, add it once. It also works on 1.x installs, so you can use it before you upgrade:
+A clone of release 2.0 or later and the offline bundle already have the script. Everyone else adds it once: installs made with the one-line installer, and clones of 1.x. It works on 1.x installs, so you can use it before you upgrade:
 
 ```bash
-cd ~/pipeshub                       # the folder with install.sh and .env
+cd ~/pipeshub                       # the folder with install.sh and .env; in a clone: deployment/docker-compose
 mkdir -p scripts
 for f in pipeshub-backup.sh pipeshub-compose.sh; do
   curl -fsSL "https://raw.githubusercontent.com/pipeshub-ai/pipeshub-ai/v2.0.0/deployment/docker-compose/scripts/$f" -o "scripts/$f"
@@ -82,7 +82,7 @@ PATH=/usr/local/bin:/usr/bin:/bin
 0 2 * * * cd $HOME/pipeshub && scripts/pipeshub-backup.sh create >> $HOME/pipeshub-backup.log 2>&1 && scripts/pipeshub-backup.sh prune --keep 7 >> $HOME/pipeshub-backup.log 2>&1
 ```
 
-The script exits with a non-zero status when something goes wrong. Nothing tells you by itself, so watch the log or have your monitoring check it. Every backup is a full copy: check that the disk can hold seven.
+The script exits with a non-zero status when something goes wrong. Nothing tells you by itself, so watch the log or have your monitoring check it. Every backup is a full copy. The new one is made before the oldest is deleted, and the script first asks for free space of the full, uncompressed size of your volumes plus 5%. So keep room for seven backups **and** that much more, or the job stops with an error and no longer deletes anything.
 
 ## Restore
 
@@ -95,13 +95,13 @@ Restore onto the same PipesHub version that made the backup. To move to a newer 
 
    ```bash
    cd ~/pipeshub
-   scripts/pipeshub-backup.sh restore /path/to/<backup folder> --overwrite
-   ./install.sh --no-pull
+   scripts/pipeshub-backup.sh restore /path/to/<backup folder> --overwrite \
+     && ./install.sh --no-pull
    ```
 
 `--overwrite` replaces the data and `.env` that are there now. The old `.env` is kept as `.env.before-restore-<time>`. The script checks the backup before it changes anything, and refuses one from another release or project.
 
-If a restore stops part way, fix the cause and run the same command again. Do not run `docker compose up` before it has finished: that would start PipesHub on half-restored data.
+If a restore stops part way, fix the cause and run the same command again. Do not run `docker compose up` or `./install.sh` before it has finished: that would start PipesHub on half-restored data.
 
 When the installer reports healthy, sign in and check that your conversations, knowledge bases, **uploaded files** and connectors are there. Then turn the nightly job back on.
 
@@ -148,13 +148,13 @@ Older versions of the Google Cloud guide, which the AWS and Azure pages linked t
   tar tzf <backup folder>/pipeshub_root_local.tar.gz | grep '^\./PipesHub/.*[^/]$' | head
   ```
 
-  No output means the backup holds no uploaded files. If you changed the mount name in the storage settings, use it in place of `PipesHub`.
+  If `tar` shows an error, the archive could not be read, and this says nothing about uploaded files. No output **and no error** means the backup holds none. The files of an encrypted backup end in `.age` or `.enc`: decrypt `pipeshub_root_local` first. If you changed the mount name in the storage settings, use it in place of `PipesHub`.
 
 If your old backups lack them, the files are still on the original host, in the `pipeshub_root_local` volume. Take a new backup with the [script above](/deployment/backup-restore#back-up) now, and replace the old script and cron job. The new script does not delete the old archives.
 
 ## Restore a backup made with the older GCP commands
 
-Use this only for archives you already have. First turn off any nightly backup job, and in your copy of `.env` set `IMAGE_TAG` to the release that made the archive. Use that release's `docker-compose.yml` and `install.sh`. The restore does not bring back uploaded files: on the original host, the files already in `pipeshub_root_local` are left as they are; on a new machine they are missing. It works for the default Neo4j and Redis setup. These archives hold no Kafka queue, so resync your connectors afterwards if you use Kafka.
+Use this only for archives you already have. First turn off any nightly backup job and let a running backup finish: its last step starts PipesHub, which must not happen during a restore. In your copy of `.env` set `IMAGE_TAG` to the release that made the archive. Use that release's `docker-compose.yml` and `install.sh`. The restore does not bring back uploaded files: on the original host, the files already in `pipeshub_root_local` are left as they are; on a new machine they are missing. It works for the default Neo4j and Redis setup. These archives hold no Kafka queue, so resync your connectors afterwards if you use Kafka.
 
 For one archive of volumes (`pipeshub-backup-*` or `pipeshub-volumes-backup-*`):
 

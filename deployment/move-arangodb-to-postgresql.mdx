@@ -1,0 +1,79 @@
+---
+title: "Move from ArangoDB to PostgreSQL"
+description: "Move the documents and the graph of a Docker Compose install from MongoDB and ArangoDB to PostgreSQL with one command"
+icon: "right-left"
+---
+
+One command moves a Docker Compose install that keeps its graph in ArangoDB to PostgreSQL. It moves the documents (MongoDB) and the graph (ArangoDB). Search vectors, settings and uploaded files stay where they are.
+
+You need this only if `.env` says `DATA_STORE=arangodb`. New installs already use PostgreSQL. The Helm chart cannot put the graph on PostgreSQL yet, so an install on Kubernetes stays on ArangoDB.
+
+<Warning>
+Do not change `DATA_STORE` yourself. The graph holds your records and who may see them, and changing the setting copies nothing.
+</Warning>
+
+## Before you start
+
+- **Upgrade first.** The command is in releases after 2.1.0. Run `./install.sh --upgrade`.
+- **Plan for downtime.** PipesHub is unavailable from the moment you confirm until the command ends. The time depends on how much you have indexed. The backup is often the longest part, because it includes several GB of downloaded model files.
+- **Free some disk space.** You need room for the backup and for a second copy of your documents and graph.
+- **Get the scripts.** An install made with the one-line installer does not have them. Copy the folder `deployment/docker-compose/scripts` of the release you run from the [repository](https://github.com/pipeshub-ai/pipeshub-ai/tags) into your install folder, over the `scripts` folder that is there.
+
+## Move
+
+Run these from your install folder. If you installed PipesHub with `sudo`, use `sudo` here too.
+
+<Steps>
+  <Step title="Check that the install can move">
+    ```bash
+    scripts/move-arangodb-to-postgres.sh --check
+    ```
+
+    PipesHub keeps running, and nothing is moved. The check starts PostgreSQL beside your databases and adds its passwords to `.env`; both stay there for the move.
+  </Step>
+  <Step title="Move">
+    ```bash
+    scripts/move-arangodb-to-postgres.sh
+    ```
+
+    The command stops PipesHub, backs up the whole install, copies, and compares every row. It also checks that a sample of 50 people can open the same records as before. Only then does it start PipesHub on PostgreSQL. Do not upgrade or start PipesHub while it runs.
+
+    The backup is not encrypted, and it holds your settings and passwords. If you have just made one yourself, `--no-backup` skips it.
+  </Step>
+  <Step title="Try it">
+    Everyone has to sign in again. Sign in, search for something you know, and open it.
+  </Step>
+</Steps>
+
+## If it stops partway
+
+The command says what happened and whether PipesHub is running. Run the same command again to go on, even after a closed terminal or a restart. If the disk filled up, free some space first.
+
+Until the comparison has passed, nothing is switched, and you can go back to ArangoDB:
+
+```bash
+scripts/move-arangodb-to-postgres.sh --back
+```
+
+## What it refuses
+
+The command refuses these installs and changes nothing. `--check` names what is in the way.
+
+- An install with custom sources
+- An install with a connector deletion under way
+- An install with an external MongoDB
+- Documents or graph items that PostgreSQL would not hold exactly
+
+One case shows only during the copy: a link to a category, topic or language that no longer exists. The command names the link. Go back with `--back`, delete that link in ArangoDB, and run the command again.
+
+The command reads the install from `.env` alone. If you set `PIPESHUB_ENV_FILE`, `PIPESHUB_PROJECT`, `COMPOSE_PROJECT_NAME`, `PIPESHUB_COMPOSE_OVERRIDES` or `COMPOSE_FILE` in your shell, it asks you to unset it. Put `COMPOSE_PROJECT_NAME` and `PIPESHUB_COMPOSE_OVERRIDES` in `.env` instead.
+
+## After the move
+
+The old data stays in the volumes `<project>_mongodb_data` and `<project>_arango_data`. Delete them only when you are sure you do not need them.
+
+What people add after the move is only in PostgreSQL. Going back then means restoring the backup, and losing what came after it. The backup is in the `backups` folder of your install, and has its own restore command:
+
+```bash
+scripts/pipeshub-backup.sh restore backups/<backup folder> --overwrite
+```

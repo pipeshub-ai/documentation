@@ -231,17 +231,30 @@ Some sources only expose what a connector needs to read through broader permissi
 
 <Accordion title="What happens when I turn off Sync enabled on a connector?">
 
-Turning off **Sync enabled** on a connector's instance card pauses that connector. PipesHub asks you to confirm before it does.
+Turning off **Sync enabled** on a connector's instance card pauses that connector. PipesHub asks you to confirm before it does. What happens to the records it already synced depends on the connector's **When this connector is off** setting (instance **Settings** tab):
+
+- **Hide records** (the default for connectors you add now): turning sync off hides the connector's records from search, chat, agents, the Knowledge Hub and the API at once, for everyone. Nothing is deleted: turning sync back on shows them again.
+- **Keep records searchable** (what connectors added before this setting existed keep until it is changed: by an admin for a team connector, by its owner for a personal one): records stay searchable as described below.
+
+With **Keep records searchable**:
 
 - **Indexed records stay searchable.** Records that were fully indexed before you turned sync off still show up in search, chat, and agents, for the people who could see them before.
 - **Records that were never indexed stay unsearchable.** For example, records left out by **Enable Manual Indexing** or by the connector's indexing filters were not searchable before, and turning sync off does not change that.
 - **A record with an update still waiting to be indexed can drop out of search.** If an edit had been synced but not yet indexed when you turned sync off, that record leaves search until it is indexed again. Turning sync back on queues these records for indexing automatically, so you don't need a full sync or a manual reindex.
 - **Access is frozen as of that moment.** While sync is off, PipesHub reads nothing from the source, including changes to sharing. If someone gains or loses access to a file in the source app, PipesHub keeps the access it had when you turned sync off. The change reaches PipesHub only after you turn sync back on.
-- **New and edited content stops arriving** until you turn sync back on.
 
-Saving configuration changes on a connector whose sync is on turns its sync off first, and it stays off after the save until you turn it back on.
+With either setting, **new and edited content stops arriving** until you turn sync back on.
 
-To remove a connector's records from PipesHub, delete the connector instead: open the instance, go to **Settings**, and choose **Remove connector instance**.
+Two other ways a connector goes off follow their own rules:
+
+- **Saving configuration changes** on a connector whose sync is on turns its sync off first, and it stays off after the save until you turn it back on. With **Hide records**, its records stay searchable for 30 minutes after that off, then are hidden until you turn sync back on, so a save that is left unfinished does not keep them searchable.
+- **When a connector that signs in with OAuth can no longer renew its sign-in** (for example, the token was revoked in the source), PipesHub turns sync off and notifies the connector's owner. With **Hide records**, the records stay searchable for 24 hours, then are hidden until someone signs in to the connector again.
+
+A connector that signs in another way, such as with an app password or an API token, is not turned off when the source rejects its credentials: its sync stays on, so its records stay searchable. If someone then turns **Sync enabled** off, the **When this connector is off** setting decides whether they stay searchable. The connector's own page says what it does instead.
+
+Only an admin can change the setting of a team connector; the owner of a personal connector can change their own. The change applies at the next search or page load.
+
+To remove a connector's records from PipesHub for good, delete the connector instead: open the instance, go to **Settings**, and choose **Remove connector instance**.
 
 </Accordion>
 

@@ -9,20 +9,24 @@ Most [connectors](/connectors/overview) read a system for you. A custom source w
 Use a custom source for a system PipesHub has no connector for, such as an in-house CRM, wiki or ticket tool.
 
 - **You send two things.** An *item* is anything a person can open: a note, a page, a ticket, a file. A *container* is a folder, space or project that holds items and other containers.
-- **You decide who reads.** Every item and container has a list of readers. Someone who isn't a reader can't find or open it in PipesHub.
+- **You decide who reads.** See [Readers](#readers).
 - **You decide when.** There is no schedule and no full sync. PipesHub changes only what you send.
 
 <Note>
-  Custom sources are in beta and off by default. They need a PipesHub version that includes them, and Neo4j as the graph database. ArangoDB isn't supported yet. Files are kept in the storage you set up: S3, Azure Blob Storage or the local disk.
+  Custom sources are in beta and off by default. They need PipesHub 2.1.0 or later, with PostgreSQL or Neo4j as the graph database. ArangoDB isn't supported yet. Files are kept in the storage you set up: S3, Azure Blob Storage or the local disk.
 </Note>
 
 ---
+
+<Tip>
+  Building the client with a coding agent? Give it [Custom sources for coding agents](/for-agents-custom-sources).
+</Tip>
 
 ## Before you start
 
 <Steps>
   <Step title="Turn on custom sources">
-    An admin opens **Workspace → Labs** and turns on **Custom sources**.
+    An admin opens **Workspace → Labs** and turns on **Custom sources**. Until then, creating a source fails with `Connector type 'Custom Source' not found in registry`.
   </Step>
   <Step title="Create the source">
     An admin opens **Workspace → Connectors**, selects **Custom sources**, then **New source**, and gives it a name. The source takes content at once. There is no connection to test.
@@ -47,7 +51,7 @@ export CLIENT_SECRET="<Client secret>"
 ```
 
 <Warning>
-  Keep the client secret on your server. Whoever has it can change who reads the content of this source, and delete it.
+  Keep the client secret on your server. Whoever has it can change and delete everything in this source.
 </Warning>
 
 ---
@@ -70,7 +74,7 @@ export CLIENT_SECRET="<Client secret>"
     curl -s "$INGEST" -H "Authorization: Bearer $TOKEN" | jq
     ```
 
-    The answer has the `state` of the source, how many records it holds, the `limits` in force, and under `capabilities` what your PipesHub offers. Read `capabilities` before you build on an optional feature.
+    The answer has the `state` of the source, how many records it holds, the `limits` in force, and under `capabilities` what your PipesHub offers. Check `capabilities` before you use an optional feature. One that is left out counts as `false`.
   </Step>
   <Step title="Send a note">
     Replace the address with the one you use to sign in to PipesHub.
@@ -94,7 +98,7 @@ export CLIENT_SECRET="<Client secret>"
     ```
   </Step>
   <Step title="Read the answer">
-    `failed` should be `0`, and the entry in `results` should say `applied` for `content` and `access`. Indexing starts afterwards, so the note can take a moment to appear in search. Right after a push, chat can also say that some sources are updating permissions. See [Check status and problems](#check-status-and-problems).
+    `failed` should be `0`, and the entry in `results` should say `applied` for `content` and `access`. Indexing starts afterwards. Once `POST /status` says `COMPLETED`, it can take up to about half a minute until search shows the note. Right after a push, chat can also say that some sources are updating permissions. See [Check status and problems](#check-status-and-problems).
   </Step>
 </Steps>
 
@@ -110,7 +114,7 @@ export CLIENT_SECRET="<Client secret>"
 | `error` | The entry was not saved exactly as you asked. `error.code` says why. If `content` or `access` says `applied` next to it, that part was saved. |
 | `warnings` | The entry was saved, and there is something to know. |
 
-The answer also has `resendNeeded`: how many stored entries you should send again. It is normally `0`. See [People without an account](#people-without-an-account).
+The answer also has `resendNeeded`: how many stored entries you should send again. It is normally `0`. See [Readers](#readers).
 
 ---
 
@@ -121,17 +125,17 @@ The answer also has `resendNeeded`: how many stored entries you should send agai
 **Versions decide what is newer**, not the order in which requests arrive.
 
 - Send a higher `version` with every change. Use a counter or the time of the change in milliseconds, and use the same kind for the whole source, deletes included. A version more than five minutes ahead of the current time is refused.
-- `access.version` counts separately, so you can change the text and the readers independently.
+- `access.version` counts separately from `version`, so the two can change independently.
 - Sending the same thing again is safe and answers `unchanged`. If you never got an answer, send the request again.
-- Something older than what is stored is refused. So is different content, or different readers, under a version already used.
+- Something older than what is stored is refused. So is a different entry under a version already used.
 
 Don't have two requests for the same entry under way at the same time.
 
 ---
 
-## Folders and readers
+## Folders
 
-Send a container before the items in it.
+Send a container before the items in it. Every new entry needs `access`: see [Readers](#readers).
 
 ```bash
 curl -s "$INGEST/containers" \
@@ -177,10 +181,18 @@ curl -s "$INGEST/items" \
   }' | jq
 ```
 
+`kind` is a word of your own, such as `folder`, `space` or `ticket`. It can't change later.
+
+- An item can sit under another item: send its id as `parent`. Both must be in the same container. If the parent isn't there yet, you get the warning `parent_not_defined`, and the link forms when the parent arrives.
+
+---
+
+## Readers
+
+Someone who isn't a reader of an item can't find or open it in PipesHub. In the [example above](#folders):
+
 - Maya reads the **Contracts** folder, so she reads `doc-1`. She doesn't read **Legal only**, because that folder inherits nothing.
 - Leo reads **Legal only** and `doc-1`. He doesn't read the rest of **Contracts**.
-
-`kind` is a word of your own, such as `folder`, `space` or `ticket`. It can't change later.
 
 ### How access works
 
@@ -188,10 +200,80 @@ curl -s "$INGEST/items" \
 |---|---|
 | `inheritFrom` | `none`: only the people in `grants`. `container`: also the readers of the item's container. `parent`: also the readers of the folder above (for a container) or of the parent item (for an item). |
 | `combine` | Required when something is inherited. `any`: the inherited readers and those in `grants`. `all`: only people who are in both, and only where `capabilities.combineAll` is `true`. |
-| `grants` | The complete list of people named on this entry, by email address. It replaces the stored list. An empty list with `inheritFrom` set to `none` closes the entry to everyone. |
+| `grants` | The complete list of people named on this entry, by email address, up to 1,000. It replaces the stored list. An empty list with `inheritFrom` set to `none` closes the entry to everyone. |
 
-- An item can sit under another item: send its id as `parent`. Both must be in the same container. If the parent isn't there yet, you get the warning `parent_not_defined`, and the link forms when the parent arrives.
 - Being an admin gives nobody access to the content. If the person who runs your PipesHub server has turned on the data explorer, admins can see stored details there, such as titles and attributes.
+
+### Change only the readers
+
+Replace the whole list of an item:
+
+```bash
+curl -s "$INGEST/items/access" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "items": [{
+      "id": "doc-1",
+      "access": {
+        "version": 2, "inheritFrom": "none",
+        "grants": [
+          { "type": "user", "email": "maya@example.com" },
+          { "type": "user", "email": "leo@example.com" }
+        ]
+      }
+    }]
+  }' | jq
+```
+
+Or add and remove a few people on an item, a container or a [group](#groups). `baseVersion` is the access version your change starts from:
+
+```bash
+curl -s "$INGEST/access/changes" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "changes": [{
+      "entity": "item", "id": "doc-1", "baseVersion": 2, "version": 3,
+      "remove": [{ "type": "user", "email": "leo@example.com" }]
+    }]
+  }' | jq
+```
+
+If one of the people in `remove` isn't on the entry, nothing of that change is saved, not even what is in `add`.
+
+A container can hold more than 1,000 readers if you add them in steps. A list that long can't be replaced or deleted in one request (`not_supported_yet`): remove people with `/access/changes` until it is under 1,000, then send the request again.
+
+Access you give shows in search within a few seconds. Access you take away ends at once.
+
+<Warning>
+  If you take someone's access away and the entry comes back with an `error`, that person can still read it. Keep the change and send it again until it is saved.
+</Warning>
+
+### Groups
+
+Groups work only where `capabilities.groups` is `true`. Otherwise every group, and every entry that names one, is refused with `groups_not_supported`: name people one by one.
+
+Send a group with its whole list of members, then name it in `grants`:
+
+```bash
+curl -s "$INGEST/groups" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "groups": [{
+      "id": "sales", "name": "Sales", "version": 1,
+      "members": ["maya@example.com", "leo@example.com"]
+    }]
+  }' | jq
+```
+
+```json
+"grants": [{ "type": "group", "id": "sales" }]
+```
+
+- `id`, `name`, `version` and `members` are always required. `members` replaces the stored list.
+- **To empty a group that may come back, send it with `"members": []`.** Don't delete it: the id of a deleted group can never be used again (`group_id_retired`).
+- If a group was deleted in your system and made again, delete the old one here and use a new id. Under the old id, the new members would read everything the old group could.
+- The warning `group_not_defined` means that an entry names a group you haven't sent, or one that was deleted. Nobody reads the entry through it.
+- For more than 1,000 people, use several groups.
 
 ### People without an account
 
@@ -201,6 +283,28 @@ You can name people who haven't joined PipesHub yet.
 - **Address used before, or a removed or suspended account:** access waits until an admin selects **Confirm** under **People on hold** on the page of the source. This protects you when an address passes to another person. It can take up to 15 minutes until a returned person appears under **People on hold**.
 - **After a confirmation:** entries sent earlier aren't handed over. When `resendNeeded` in an answer is above `0`, `GET /problems` lists those entries as `resend_needed`. Send them again with their whole `access`. The version can stay the same. The entries can take a moment to be listed. If you sent one right after the confirmation, check `resendNeeded` again and send the entry again if it is listed. Right after a confirmation, `0` isn't final: check again a little later, and on every regular run.
 - **For admins:** by default, PipesHub doesn't erase removed accounts. It only logs which ones it would erase, 30 days after their removal. The platform setting is `dataRetention.tasks.userPurge.dryRun`, `true` by default. A removed person's address waits for confirmation in both cases.
+
+### Take access away while the source is paused
+
+A [paused source](#manage-the-source) accepts only what takes access away: deletes, `remove` in `/access/changes`, and a whole list of readers or members that only got shorter. The request answers `200`, and each entry that adds or changes anything is refused with `source_paused`. Nothing of that entry is saved.
+
+- Take people off with `remove` alone in `/access/changes`. Set `baseVersion` to the current access version, which `POST /status` returns as `accessVersion`, and `version` higher than everything you are holding back.
+- After the source is resumed, send each entry you held back **as it is then**, without the people you removed and with a higher version. Never send an old list under a new number: it can give a removed person access again.
+- PipesHub 2.1.0 refuses every push to a paused source as a whole, with `409` and `source_paused`, removals too. Keep the removals and send them first after it is resumed.
+
+### Codes about readers
+
+| Code | What to do |
+|---|---|
+| `access_required` | Send `access` too. The entry is new, or it moves. |
+| `stale_access_version` | Nothing, if the newer readers are right. Otherwise send `access` with a higher `access.version`. |
+| `access_conflict` | Send the readers with `/items/access`, or send the whole entry with its current place. |
+| `base_version_mismatch` | Send the whole list of readers instead of a change. |
+| `nothing_to_remove` | One of the people to remove isn't on the entry, so nothing changed. Check the list and send it again. |
+| `too_many_grants` | An item or a group holds at most 1,000, and nothing was saved. Send removals on their own. Put a long list on a container and let the items inherit it. |
+| `access_applying` | Wait, then send the entry again. |
+| `groups_not_supported`, `org_grants_not_supported` | Name people one by one. |
+| `group_id_retired` | Send the group under a new id, and send the access that named it again with that id. |
 
 ---
 
@@ -221,7 +325,7 @@ You can add facts that describe the item. They are all optional.
 | `fields` | `{ "status": "Signed", "priority": "high", "dueAt": "2027-03-31T00:00:00Z" }` |
 | `url` | The address of the item in your system |
 
-The [API reference](/developer/api-reference) lists every field and value.
+The [OpenAPI file](https://github.com/pipeshub-ai/pipeshub-ai/blob/main/backend/nodejs/apps/src/modules/api-docs/pipeshub-openapi.yaml) lists every field and value.
 
 ---
 
@@ -282,7 +386,7 @@ You ask for an upload link, send the bytes to it, then use the file in an item. 
 
 **Size.** `limits.fileBytes` has the largest file you can send. It follows **File upload limit** in **Workspace → Labs**, 30 MB unless an admin changed it.
 
-**Checksum.** If the bytes don't match the checksum, the storage can refuse them. Otherwise the item fails to index, and `GET /problems` lists it as `hash_mismatch`.
+**Checksum.** If the bytes don't match the size or the checksum you named, the link refuses them, or finishing the upload answers `size_mismatch` or `not_uploaded`. Ask for a link again and send the right file.
 
 **Types.** PipesHub decides by the extension of `fileName`. The accepted types can depend on your installation: `eml`, for example, isn't accepted everywhere. A type yours doesn't take is refused with `type_not_allowed`.
 
@@ -346,7 +450,8 @@ The answer has a `schemaVersion`. Send it with the values, in the item:
 
 Send the entry again with a higher `version`.
 
-- A field you **leave out** keeps its stored value. `id`, `version` and `title` (for a container, `name`) are always required.
+- A field you **leave out** keeps its stored value.
+- An item always needs `id`, `version` and `title`. A container needs `id`, `version` and `name`.
 - `null` **empties** a field that allows it, such as `url`, `parent` or `container`.
 - `people`, `links`, `fields` and `attributes` are replaced as a whole.
 - To **move** an entry, send the new `container` or `parent` together with `access`. Without `access`, a move is refused with `access_required`.
@@ -357,43 +462,9 @@ curl -s "$INGEST/items" \
   -d '{ "items": [{ "id": "doc-1", "version": 2, "title": "Supplier contract (signed)" }] }' | jq
 ```
 
-### Change only the readers
+**New text or a new file.** People can keep finding the item by its earlier content until the new content is indexed. The earlier content goes away sooner if access changes meanwhile, or if the new content can't be indexed.
 
-Replace the whole list of an item:
-
-```bash
-curl -s "$INGEST/items/access" \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{
-    "items": [{
-      "id": "doc-1",
-      "access": {
-        "version": 2, "inheritFrom": "none",
-        "grants": [
-          { "type": "user", "email": "maya@example.com" },
-          { "type": "user", "email": "leo@example.com" }
-        ]
-      }
-    }]
-  }' | jq
-```
-
-Or add and remove a few people on an item or container. `baseVersion` is the access version your change starts from:
-
-```bash
-curl -s "$INGEST/access/changes" \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{
-    "changes": [{
-      "entity": "item", "id": "doc-1", "baseVersion": 2, "version": 3,
-      "remove": [{ "type": "user", "email": "leo@example.com" }]
-    }]
-  }' | jq
-```
-
-<Warning>
-  If you take someone's access away and the entry comes back with an `error`, that person can still read it. Keep the change and send it again until it is saved.
-</Warning>
+To change only who reads an entry, see [Readers](#change-only-the-readers).
 
 ---
 
@@ -428,7 +499,7 @@ curl -s "$INGEST/items" \
 
 ## Check status and problems
 
-Ask about up to 100 ids at once, in `items` or `containers`:
+Ask about up to 100 ids at once, in `items`, `containers` or `groups`:
 
 ```bash
 curl -s "$INGEST/status" \
@@ -466,11 +537,8 @@ While `hasMore` is `true`, ask again with `cursor` set to `nextCursor`.
 | Problem | What to do |
 |---|---|
 | `indexing_failed` | `message` says why. If the content is at fault, correct it and send the item with a higher version. If something was missing in PipesHub, see [Index an item again](#index-an-item-again). |
-| `hash_mismatch` | Upload the file again with the right checksum, then send the item with a higher version. |
 | `resend_needed` | Send the entry again with its whole `access`, at the version it has. |
-| `unresolved`, or a code from [Errors and retries](#errors-and-retries) | Part of its access is missing. Correct what the code names, then send the entry again with its whole `access`. |
-| `parent_not_defined` | Send the parent item. |
-| `repeated_large_list` | Put the long list of readers on a container and let the items inherit it. |
+| `unresolved`, or another code | Part of its access is missing. Correct what the code names, then send the entry again with its whole `access`. |
 
 Admins see the counts and the same problems on the page of the source.
 
@@ -495,10 +563,10 @@ Between the first and the last step, people can find the item only by its title.
 | Limit | Value |
 |---|---|
 | Entries in one request | 100 |
-| Body of `/items`, `/containers` and `/uploads` | 8 MB |
+| Body of `/items`, `/containers`, `/groups` and `/uploads` | 8 MB |
 | Body of every other request | 1 MB |
 | Grants in one request | 10,000 |
-| Grants on one entry | 1,000 |
+| Grants on one item, or members of one group | 1,000 |
 | Text in one item | 1 MB |
 | People, and links, on one item | 100 each |
 | Levels of folders | 20 |
@@ -526,12 +594,15 @@ When a whole request fails, the reason is in `error.reasonCode`.
 | Answer | What to do |
 |---|---|
 | `408`, `429`, `500`, `502`, `503`, `504`, or no answer | Wait, for as long as `Retry-After` says if it is there. Then send the same request again. |
-| `401` `not_authenticated` | Get a new token and try once more. If that fails, ask an admin for a new credential. |
+| `401` | Get a new token and try once more. If that fails too, stop and ask an admin: the credential may have been renewed or revoked, or custom sources turned off. |
+| `402` | Keep everything that was refused and tell an admin. Send it again once pushes are accepted, removals first. |
 | `400` `invalid_request` | Correct the request. |
 | `403` `wrong_credential` | Use the credential of this source. |
-| `404` `not_found` | Check the address. Custom sources may also be turned off. |
-| `409` `source_paused` | An admin paused the source. Keep your changes, removals too, and send them after it is resumed. |
+| `404` `not_found` | Check the address, and that the credential belongs to this source and is still the current one. |
+| `404` `not_offered` | Don't call this route. Check `capabilities`. |
+| `409` `source_paused` | An admin paused the source. It takes no uploads and no schema: send them after it is resumed. See [Pause](#manage-the-source). |
 | `409` `source_deleting` | Stop. The source is being removed. |
+| `409` `not_supported_yet` | Don't repeat it. Nothing changed. |
 | `413` `body_too_large` | Send fewer entries at once. |
 | `415` `unsupported_media_type` | Send JSON, not compressed. |
 
@@ -543,22 +614,23 @@ When one entry fails, look at `error.retryable`:
 | Code | What to do |
 |---|---|
 | `invalid_entry` | Correct the field named in `error.fieldErrors`. |
-| `stale_version`, `stale_access_version` | On an update, nothing if the newer version is right. On a delete, send it again with a higher version. |
+| `source_paused` | Keep the entry. After the source is resumed, send it as it is then. See [Pause](#manage-the-source). |
+| `duplicate_id` | Send each id once in a request. |
+| `stale_version` | On an update, nothing: a newer version is stored. On a delete, send it again with a higher version. |
 | `version_conflict` | Send the entry with a higher version. |
 | `version_out_of_range` | Send a version that isn't in the future, in the same unit as before. |
-| `base_version_mismatch` | Send the whole list of readers instead of a change. |
-| `nothing_to_remove` | One of the people to remove isn't on the entry, so nothing changed. Check the list and send it again. |
-| `access_required` | Send `access` too. The entry is new, or it moves. |
 | `container_not_found` | Send the container first. |
 | `item_deleted` | Leave it deleted, or restore it with `restoreOf`. |
 | `has_children` | Delete what is under it first, or send `cascade`. |
 | `type_not_allowed`, `file_too_large` | Send another type or a smaller file, or send the item with `"content": { "none": "no_text" }`. |
-| `content_ref_invalid`, `upload_not_found` | Ask for a new upload link. |
+| `text_too_large` | Send the text as a [file](#files). |
+| `content_missing` | Send `content` with a new item. |
+| `content_ref_invalid`, `upload_not_found`, `size_mismatch` | Ask for a new upload link. |
 | `not_uploaded` | Send the bytes to the link, then finish the upload again. |
 | `attribute_invalid` | Make the value fit its declared type. |
 | `not_supported_yet` | Don't repeat it. Nothing changed. |
 
-The [API reference](/developer/api-reference) has the full list.
+For codes about access, see [Readers](#codes-about-readers). The [OpenAPI file](https://github.com/pipeshub-ai/pipeshub-ai/blob/main/backend/nodejs/apps/src/modules/api-docs/pipeshub-openapi.yaml) has the full list.
 
 ---
 
@@ -566,20 +638,20 @@ The [API reference](/developer/api-reference) has the full list.
 
 **Lost or leaked secret.** An admin selects **Renew** on the page of the source. The old credential and its tokens stop working at once. The content you sent stays. **Revoke** stops the credential without making a new one.
 
-**Pause.** A paused source refuses every push, including removals and deletes. People can still read what you sent before.
+**Pause.** A paused source accepts only deletes and what takes access away. Each entry that would add or change something is refused with `source_paused`, in an answer with status `200`. Uploads and `PUT /schema` are refused as a whole, with `409`. What you sent before stays readable. See [Take access away while the source is paused](#take-access-away-while-the-source-is-paused).
 
 **Remove source.** This deletes the source and everything in it. It can't be undone.
 
-**Turning off Custom sources in Labs.** Pushes answer `404`, removals included. What was sent stays readable to the same people. To stop people reading the content, take away their access or remove the source first.
+**Turning off Custom sources in Labs.** Pushes answer `401`, even with a new token, removals included. What was sent stays readable. To stop that, remove the source, or turn custom sources on again and take the access away.
 
-**After a restore from backup.** The source is closed to its readers and its credential stops working. Create a new credential, send every entry again in full and repeat your deletes. Then the person who runs the server reopens the source.
+**After a restore from backup.** The source is closed to its readers and its credential stops working. Create a new credential, send every entry again in full and repeat your deletes. Name `container` and `parent` in each item, and `parent` in each container, with `null` where there is none. Then the person who runs the server reopens the source.
 
 ---
 
 ## Not supported yet
 
-- Groups as readers (`groups_not_supported`). Name people one by one.
-- Access for everyone in your organization (`org_grants_not_supported`).
+- Groups as readers (`groups_not_supported`), unless `capabilities.groups` is `true`.
+- Access for everyone in your organization (`org_grants_not_supported`), unless `capabilities.orgGrants` is `true`.
 - A full sync that removes what you no longer send. Delete entries yourself.
 - `combine: all`, unless `capabilities.combineAll` is `true`.
 - Showing attributes, or searching and filtering by them.
@@ -592,8 +664,11 @@ The [API reference](/developer/api-reference) has the full list.
 ## Next steps
 
 <CardGroup cols={2}>
-  <Card title="API reference" icon="book" href="/developer/api-reference">
-    Every field, answer and code.
+  <Card title="OpenAPI file" icon="book" href="https://github.com/pipeshub-ai/pipeshub-ai/blob/main/backend/nodejs/apps/src/modules/api-docs/pipeshub-openapi.yaml">
+    Every field, answer and code, under "Custom Source Push". Your own instance serves the version it runs at `/api/v1/docs`.
+  </Card>
+  <Card title="For coding agents" icon="robot" href="/for-agents-custom-sources">
+    The order of calls and a checklist for the client.
   </Card>
   <Card title="Indexing status" icon="list-check" href="/indexing-status">
     What each status means and what to do.

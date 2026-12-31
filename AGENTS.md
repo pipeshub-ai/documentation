@@ -35,7 +35,7 @@ The Mintlify CLI is not preinstalled. Install it with `npm i -g mint` (older doc
 
 ## Agent-facing pages
 
-`llms.txt` is hand-written and overrides the one Mintlify would generate. It, `for-agents.mdx`, `for-agents-local-demo.mdx`, `for-agents-bootstrap.mdx`, and `docs.json` → `markdown.instructions` (prepended to every page's Markdown export) tell coding agents how to install PipesHub and connect over MCP. Update them when any of these change: install command or Docker defaults, ports or the instance URL, the `/mcp` endpoint, MCP tool list, PAT or OAuth flow, first-run steps, or SDK package names. `llms.txt` links use `https://docs.pipeshub.com/<path>.md`.
+`llms.txt` is hand-written and overrides the one Mintlify would generate. It, `for-agents.mdx`, `for-agents-local-demo.mdx`, `for-agents-bootstrap.mdx`, `for-agents-custom-sources.mdx`, and `docs.json` → `markdown.instructions` (prepended to every page's Markdown export) tell coding agents how to install PipesHub and connect over MCP. Update them when any of these change: install command or Docker defaults, ports or the instance URL, the `/mcp` endpoint, MCP tool list, PAT or OAuth flow, first-run steps, or SDK package names. `llms.txt` links use `https://docs.pipeshub.com/<path>.md`.
 
 When you add or rename an MCP tool, update `mcp/tools.mdx` and the tool count in `llms.txt`.
 

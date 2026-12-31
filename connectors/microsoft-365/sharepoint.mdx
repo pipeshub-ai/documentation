@@ -108,7 +108,6 @@ Copy the "Application (client) ID" NOT the "Object ID". These are different valu
   - `Member.Read.Hidden`
   - `Files.Read.All`
   - `Sites.Read.All`
-  - `Sites.FullControl.All`
 
 **Configure SharePoint Permissions:**
 - Click **Add a permission** and select **SharePoint**
@@ -118,9 +117,10 @@ Copy the "Application (client) ID" NOT the "Object ID". These are different valu
 
 <Note>
   **Permission Requirements:**
-  * `Sites.FullControl.All` is strictly required by the SharePoint API to fetch granular site group permissions.
-  * `Sites.Read.All` is required explicitly by Graph Search API to search through sites (even if `Sites.FullControl.All` is already provided, Search API still requires this permission).
-  * `Files.Read.All` lets the connector read the files in document libraries.
+  * Full control in the SharePoint API is required to read who has access to each site, list and page. SharePoint lets only Full Control list role assignments and site group members; no read-only permission can. PipesHub uses it for those reads only. To grant it on chosen sites instead of every site in your organization, use `Sites.Selected` (see [Full control on chosen sites only](#full-control-on-chosen-sites-only)).
+  * `Sites.Read.All` is required explicitly by Graph Search API to search through sites.
+  * `Files.Read.All` lets the connector read the files in document libraries and their permissions.
+  * The Microsoft Graph `Sites.FullControl.All` permission is not needed. See [Read-only access](#read-only-access).
 </Note>
 
 ### Step 4: Grant Admin Consent
@@ -224,6 +224,57 @@ Verify that both `certificate.crt` and `privatekey.key` exist. Open each file, a
 </Accordion>
 
 <Accordion title="Configure Settings" icon="gear">
+## Read-only access
+
+PipesHub only reads from SharePoint. It never creates, changes, moves or deletes a site, list, page, file or folder, and it creates no change subscriptions. The connector's Microsoft Graph and SharePoint clients refuse every request that is not a read before it is sent (the only requests they let through besides reads are the Microsoft Search query and batches of reads); a refused request is logged and fails the sync. An automated test in the PipesHub repository also fails if the connector's code calls anything in SharePoint or Microsoft Graph other than a read.
+
+Without the Microsoft Graph application permission `Sites.FullControl.All`, Microsoft does not report when someone is added to or removed from an item that has its own permissions. PipesHub then reads every item's permissions again once an hour has passed since the start of the last sync that read them all, so such a change shows in PipesHub within an hour plus the time until the next sync starts and the time that sync takes. Set `SHAREPOINT_PERMISSION_RESCAN_HOURS` to change the interval (see [Environment variables](/deployment/environment-variables#connectors)). If you add the Graph permission, the next sync reads every item's permissions once more, then changes show at each sync and the hourly re-read stops. PipesHub checks the permission in the app's own token: full control granted on chosen sites (`Sites.Selected`), the root site included, does not count, so with it the hourly re-read always runs. When the permission is missing, PipesHub tells the connector's admin once how changes are kept instead.
+
+### When SharePoint cannot be read
+
+Each sync checks what it could read against the last sync that read every item's permissions:
+
+- PipesHub deletes a site or library only when SharePoint answers "not found" (404) for it, or when a filter that applies leaves it out. Anything else it cannot read stays stored.
+- A site chosen in the **Site Names** filter that answers "access denied" (403) loses its access in PipesHub at once: it stays stored, but nobody finds its files and pages until it can be read again. One that answers "not found" is deleted.
+- A site taken out of the **Site Names** filter is removed from PipesHub, whether or not it can still be read. While an **In** filter names a site SharePoint does not have, the filter is held so a mistyped or deleted entry does not remove every other site: the sites PipesHub synced under the filter as it last applied keep syncing, so their access follows SharePoint, and no other site is added. The hold lasts at most two re-scan intervals (two hours by default) from the last sync that applied the filter. While the filter is held, a site outside it that cannot be read loses its access but stays stored. After that the filter applies as written and every site outside it is removed.
+- When a site, library, file or page cannot be read because SharePoint throttles, fails (5xx) or does not answer, PipesHub keeps what it last read there only for two re-scan intervals from the start of the last sync that read every item's permissions. Past that, a sync that comes to such a part keeps it stored but takes its access away until it is read again. What the sync did read below such a site or library keeps its own access. A Microsoft Entra or SharePoint group that cannot be read has no members until it is read again, also when the list of groups is what failed. A time stamped by a clock that runs ahead counts as past the bound.
+
+These checks run inside each sync, on the parts that sync reaches. A sync that stops before it reaches a part (for example when the app can no longer sign in, or the user list cannot be read) changes nothing there.
+
+The sync reports every part it could not read to the connector's admin.
+
+The SharePoint agent toolset can write to SharePoint. To keep a deployment from offering it, set `READ_ONLY_SOURCES=true`.
+
+### Full control on chosen sites only
+
+SharePoint's `Sites.Selected` permission gives the app nothing until an admin grants it access to a site, one site at a time. Use it to limit full control to the sites you sync:
+
+1. In the app registration, under **API permissions**, add the **SharePoint** application permission `Sites.Selected` in place of `Sites.FullControl.All`, and grant admin consent. Keep the Microsoft Graph permissions from Step 3: they are read-only.
+2. For each site to sync, and for your root site (`https://contoso.sharepoint.com`, needed until step 4), a SharePoint Administrator grants the app full control on that site. Microsoft also requires the signed-in admin to be [a member of the site](https://learn.microsoft.com/en-us/graph/api/site-post-permissions#permissions), so add the admin to it first; without that the grant fails. In [Graph Explorer](https://developer.microsoft.com/graph/graph-explorer), signed in as that admin and with `Sites.FullControl.All` consented for Graph Explorer, first find the site's ID:
+
+   ```http
+   GET https://graph.microsoft.com/v1.0/sites/contoso.sharepoint.com:/sites/pilot
+   ```
+
+   Then grant the app full control, using the app's **Application (client) ID**:
+
+   ```http
+   POST https://graph.microsoft.com/v1.0/sites/{site-id}/permissions
+   Content-Type: application/json
+
+   {
+     "roles": ["fullcontrol"],
+     "grantedToIdentities": [{
+       "application": { "id": "<application-client-id>", "displayName": "PipesHub" }
+     }]
+   }
+   ```
+
+3. In PipesHub, set the connector's **Site Names** filter to **In** with exactly the sites to sync, and save it before you enable the connector. Opening the site list runs the connection test, and while no filter is saved the test checks the root site. That is why the root site needs a grant too. Do not choose the root site unless you want to sync it.
+4. Once the filter is saved, you can remove the app's grant on the root site if you do not sync it. PipesHub then reads only the chosen sites, each by its ID, and never lists all sites. The connection test checks the first chosen site.
+
+Full control here is still used for reads only: PipesHub reads each site's role assignments and site group members, and its SharePoint client refuses every request that is not a read. When you withdraw a site's grant, the site answers "access denied" and PipesHub takes its access away at once (see [When SharePoint cannot be read](#when-sharepoint-cannot-be-read)). A site you take out of the filter is removed from PipesHub, even after its grant is withdrawn (while the filter is held, after at most two re-scan intervals).
+
 ## Sync Settings
 Sync settings allow you to control how the connector syncs data from SharePoint.
 

@@ -6,6 +6,10 @@ icon: "database"
 
 A Docker Compose install keeps its data in Docker volumes named `<project>_<volume>`. The project is `pipeshub-ai` unless `COMPOSE_PROJECT_NAME` in `.env` says otherwise.
 
+<Warning>
+If you made backups with the commands in an earlier version of the Google Cloud, AWS or Azure guide, [check them](/deployment/backup-restore#check-older-backups-for-uploaded-files): they did not include uploaded files.
+</Warning>
+
 ## What to back up
 
 | Volume (present when) | Holds |
@@ -15,7 +19,7 @@ A Docker Compose install keeps its data in Docker volumes named `<project>_<volu
 | `redis_data` (always) | Cache, Redis Streams messages, and configuration when `KV_STORE_TYPE=redis` |
 | `qdrant_storage` (always) | Search vectors |
 | `pipeshub_data` (always) | The app's data directory, `/data/pipeshub` |
-| `pipeshub_root_local` (always) | App runtime files under `/root/.local` |
+| `pipeshub_root_local` (always) | **Uploaded files**, when file storage is local disk (the default), and other app files under `/root/.local` |
 | `neo4j_data` (graph on Neo4j) | Graph: records, permissions, hierarchy |
 | `arango_data` (graph on ArangoDB) | Graph: records, permissions, hierarchy |
 | `etcd_data` (`KV_STORE_TYPE=etcd`) | Configuration |
@@ -30,54 +34,90 @@ You do not need `pipeshub_hf_cache` (downloaded models) or `neo4j_logs`. The `sl
 
 ## Back up
 
-This method stops PipesHub so that every store is copied in a consistent state. It works for every backend. Plan for a few minutes of downtime.
+`scripts/pipeshub-backup.sh` stops PipesHub, copies every data volume and `.env`, and starts PipesHub again. Stopping it keeps the databases consistent with each other. Plan for a few minutes of downtime.
+
+A clone of release 2.0 or later and the offline bundle already have the script. Everyone else adds it once: installs made with the one-line installer, and clones of 1.x. It works on 1.x installs, so you can use it before you upgrade:
 
 ```bash
-cd ~/pipeshub                       # your install directory
-PROJECT=pipeshub-ai                 # COMPOSE_PROJECT_NAME from .env, if set
-BACKUP_DIR=~/pipeshub-backups/$(date +%Y%m%d-%H%M%S)
-mkdir -p "$BACKUP_DIR"
-
-./install.sh --stop                 # stops every container, keeps the volumes
-
-for v in postgres_data pgbouncer_auth mongodb_data mongodb_replset_key redis_data qdrant_storage pipeshub_data pipeshub_root_local \
-         neo4j_data arango_data etcd_data kafka_data zookeeper_data zookeeper_log; do
-  docker volume inspect "${PROJECT}_$v" >/dev/null 2>&1 || continue
-  docker run --rm \
-    -v "${PROJECT}_$v":/volume:ro \
-    -v "$BACKUP_DIR":/backup \
-    ubuntu tar czf "/backup/$v.tar.gz" -C /volume .
+cd ~/pipeshub                       # the folder with install.sh and .env; in a clone: deployment/docker-compose
+mkdir -p scripts
+for f in pipeshub-backup.sh pipeshub-compose.sh; do
+  curl -fsSL "https://raw.githubusercontent.com/pipeshub-ai/pipeshub-ai/v2.0.0/deployment/docker-compose/scripts/$f" -o "scripts/$f"
+  chmod +x "scripts/$f"
 done
-cp .env "$BACKUP_DIR/env.backup"
-chmod 600 "$BACKUP_DIR/env.backup"
-
-./install.sh --no-pull              # start again on the same images
 ```
 
-The loop skips volumes your install does not have. The `.tar.gz` files are owned by `root`, because a container writes them. Run the commands with `sudo` if your user is not in the `docker` group.
+Then make a backup and check it, as a user who can run `docker`:
 
-<Note>
-Do not copy database volumes while the stack is running. A copy taken from a live database can be corrupt.
+```bash
+scripts/pipeshub-backup.sh create
+scripts/pipeshub-backup.sh verify backups/<backup folder>
+```
 
-To back up with less downtime using each database's own tools (`mongodump`, `neo4j-admin`, Qdrant snapshots, Redis `BGSAVE`), see [Backup Data in the GCP guide](/deployment/vendor/gcp#backup-data). It covers installs on MongoDB, Neo4j and Redis; use the method above for PostgreSQL, ArangoDB, etcd or Kafka.
+`create` prints the backup's folder, which is in `backups/` next to `install.sh` unless you pass `--dir`. It holds `.env`, so anyone who can read it has your passwords and your encryption key. Keep it private, or encrypt it with `--encrypt`. **Copy it off the host**: a backup on the same disk is lost with the disk.
 
-For PostgreSQL, continuous backups that can restore to a point in time are described in [the PostgreSQL guide](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/deployment/docker-compose/postgres/README.md#backups-and-point-in-time-restore-docker-composepostgres-backupyml). They cover only what is in PostgreSQL.
-</Note>
+Your own Compose override files, certificates and external databases are not in the backup. Save those separately. [The script's guide](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/deployment/docker-compose/BACKUP.md) covers encryption, copying off the host and what happens after a power cut.
 
-Copy the backup directory off the host.
+### Find the release you run
 
-If you installed from a clone of the repository or from the offline bundle, `scripts/pipeshub-backup.sh` does the same with checksums and optional encryption. See [its guide](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/deployment/docker-compose/BACKUP.md).
+You restore onto the release that made the backup, so write down which one you run. If `.env` does not name a release, check when your app image was built and compare that with the dates on the [releases page](https://github.com/pipeshub-ai/pipeshub-ai/releases):
+
+```bash
+# <project>-pipeshub-ai-1; the project is pipeshub-ai unless .env says otherwise
+docker image inspect -f '{{.Created}}' "$(docker inspect -f '{{.Image}}' pipeshub-ai-pipeshub-ai-1)"
+```
+
+The date is only approximate. If two releases are close to it, or the running install is gone, do not guess on your only copy: restore onto a spare machine first, and check it there.
+
+### PostgreSQL to a point in time
+
+For PostgreSQL, continuous backups that can restore to a point in time are described in [the PostgreSQL guide](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/deployment/docker-compose/postgres/README.md#backups-and-point-in-time-restore-docker-composepostgres-backupyml). They cover only what is in PostgreSQL, so keep making full backups too.
+
+### Run it every night
+
+This cron job makes a backup at 2 AM and keeps the newest seven. Add it with `crontab -e`:
+
+```cron
+PATH=/usr/local/bin:/usr/bin:/bin
+0 2 * * * cd $HOME/pipeshub && scripts/pipeshub-backup.sh create >> $HOME/pipeshub-backup.log 2>&1 && scripts/pipeshub-backup.sh prune --keep 7 >> $HOME/pipeshub-backup.log 2>&1
+```
+
+The script exits with a non-zero status when something goes wrong. Nothing tells you by itself, so watch the log or have your monitoring check it. Every backup is a full copy. The new one is made before the oldest is deleted, and the script first asks for free space of the full, uncompressed size of your volumes plus 5%. So keep room for seven backups **and** that much more, or the job stops with an error and no longer deletes anything.
 
 ## Restore
 
-Restore onto the same PipesHub version that made the backup. To move to a newer version, restore first, then [upgrade](/deployment/upgrade-to-2-0).
+Restore onto the same PipesHub version that made the backup. To move to a newer version, restore first, then [upgrade](/deployment/upgrade-to-2-0). Restore only backups that you made and kept where nobody else can write.
+
+1. **Turn off the nightly backup job** and let any running backup finish.
+2. **If PipesHub still works, make a fresh backup first.**
+3. **On a new machine,** install that release, but do not sign up, and add the script as in [Back up](/deployment/backup-restore#back-up). Use the same Compose project name (`COMPOSE_PROJECT_NAME`, `pipeshub-ai` by default). Copy the backup folder across, and put back any Compose files of your own.
+4. **Restore:**
+
+   ```bash
+   cd ~/pipeshub
+   scripts/pipeshub-backup.sh restore /path/to/<backup folder> --overwrite \
+     && ./install.sh --no-pull
+   ```
+
+`--overwrite` replaces the data and `.env` that are there now. The old `.env` is kept as `.env.before-restore-<time>`. The script checks the backup before it changes anything, and refuses one from another release or project.
+
+If a restore stops part way, fix the cause and run the same command again. Do not run `docker compose up` or `./install.sh` before it has finished: that would start PipesHub on half-restored data.
+
+When the installer reports healthy, sign in and check that your conversations, knowledge bases, **uploaded files** and connectors are there. Then turn the nightly job back on.
+
+## Restore a backup made with the older commands on this page
+
+Before this page used the script, it gave commands that wrote `env.backup` and one `.tar.gz` file per volume into `~/pipeshub-backups/<timestamp>`. The script cannot read those. Restore them like this, onto the release that made them:
 
 ```bash
+(
+set -e                              # stop at the first error
 cd ~/pipeshub                       # install directory, with the files of the same release
 PROJECT=pipeshub-ai
 BACKUP_DIR=~/pipeshub-backups/<timestamp>
 
 ./install.sh --stop
+cp .env ".env.before-restore-$(date +%Y%m%d-%H%M%S)"   # skip this line on a new machine
 cp "$BACKUP_DIR/env.backup" .env
 
 for f in "$BACKUP_DIR"/*.tar.gz; do
@@ -88,13 +128,113 @@ for f in "$BACKUP_DIR"/*.tar.gz; do
   docker run --rm \
     -v "${PROJECT}_$v":/volume \
     -v "$BACKUP_DIR":/backup:ro \
-    ubuntu sh -c "find /volume -mindepth 1 -delete && tar xzf /backup/$v.tar.gz -C /volume"
+    ubuntu:24.04 sh -c "find /volume -mindepth 1 -delete && tar xzf /backup/$v.tar.gz -C /volume"
 done
 
 ./install.sh --no-pull
+)
 ```
 
-The loop empties each volume before it extracts the backup into it. When the installer reports healthy, sign in and check that your conversations, knowledge bases and connectors are there.
+The loop empties each volume before it extracts the backup into it.
+
+## Check older backups for uploaded files
+
+Older versions of the Google Cloud guide, which the AWS and Azure pages linked to, gave backup commands (manual and nightly) that **left out the `pipeshub_root_local` volume**. With local file storage, those backups do not contain your uploaded files. Installs that store files in S3 or Azure Blob are not affected.
+
+- **Files made by those commands** (`pipeshub-backup-*.tar.gz`, `pipeshub-volumes-backup-*.tar.gz`, `pipeshub-full-backup-*.tar.gz`) never include uploaded files.
+- **A backup folder**, from the script or from the older commands on this page, includes them if this lists file paths:
+
+  ```bash
+  tar tzf <backup folder>/pipeshub_root_local.tar.gz | grep '^\./PipesHub/.*[^/]$' | head
+  ```
+
+  If `tar` shows an error, the archive could not be read, and this says nothing about uploaded files. No output **and no error** means the backup holds none. The files of an encrypted backup end in `.age` or `.enc`: decrypt `pipeshub_root_local` first. If you changed the mount name in the storage settings, use it in place of `PipesHub`.
+
+If your old backups lack them, the files are still on the original host, in the `pipeshub_root_local` volume. Take a new backup with the [script above](/deployment/backup-restore#back-up) now, and replace the old script and cron job. The new script does not delete the old archives.
+
+## Restore a backup made with the older GCP commands
+
+Use this only for archives you already have. First turn off any nightly backup job and let a running backup finish: its last step starts PipesHub, which must not happen during a restore. In your copy of `.env` set `IMAGE_TAG` to the release that made the archive. Use that release's `docker-compose.yml` and `install.sh`. The restore does not bring back uploaded files: on the original host, the files already in `pipeshub_root_local` are left as they are; on a new machine they are missing. It works for the default Neo4j and Redis setup. These archives hold no Kafka queue, so resync your connectors afterwards if you use Kafka.
+
+For one archive of volumes (`pipeshub-backup-*` or `pipeshub-volumes-backup-*`):
+
+```bash
+cat > ~/restore-old-pipeshub.sh <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+# The directory with docker-compose.yml and install.sh
+cd "${PIPESHUB_DIR:-$HOME/pipeshub}"
+ARCHIVE="${1:?Usage: restore-old-pipeshub.sh <archive> <copy of .env>, full paths}"
+ENV_COPY="${2:?Usage: restore-old-pipeshub.sh <archive> <copy of .env>, full paths}"
+
+[ -f "$ENV_COPY" ] || { echo "Missing $ENV_COPY: nothing was changed" >&2; exit 1; }
+env_of() { sed -n "s/^$1=//p" "$ENV_COPY" | tail -n 1; }
+
+# Refuse values that could be misread: quotes, spaces or comments
+KEYS='IMAGE_TAG|DATA_STORE|KV_STORE_TYPE|MESSAGE_BROKER|COMPOSE_PROFILES|COMPOSE_PROJECT_NAME'
+if grep -E "^[[:space:]]*(export[[:space:]]+)?($KEYS)[[:space:]]*=" "$ENV_COPY" | grep -vE "^($KEYS)=[A-Za-z0-9_.,-]*$" >&2; then
+  echo "Write the lines above as KEY=value in $ENV_COPY: nothing was changed" >&2; exit 1
+fi
+env_of IMAGE_TAG | grep -E '^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)*$' >/dev/null ||
+  { echo "Set IMAGE_TAG in $ENV_COPY to a release number: nothing was changed" >&2; exit 1; }
+PROJECT=$(env_of COMPOSE_PROJECT_NAME)
+PROJECT=${PROJECT:-pipeshub-ai}
+if [ -f .env ]; then
+  HERE=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .env | tail -n 1)
+  [ "${HERE:-pipeshub-ai}" = "$PROJECT" ] ||
+    { echo "This directory holds ${HERE:-pipeshub-ai}, the backup is of $PROJECT: nothing was changed" >&2; exit 1; }
+else
+  # No .env here, so data under this project name may belong to an install in another directory
+  EXISTING=$(docker volume ls -q)
+  if grep "^${PROJECT}_" <<<"$EXISTING" >&2; then
+    echo "The volumes above already exist, and this directory has no .env. Run this from the directory of that install (PIPESHUB_DIR). If you want to replace that data, copy the backup's .env here first: nothing was changed" >&2; exit 1
+  fi
+fi
+# The compose files that the backup's .env adds must be here, or PipesHub cannot start afterwards
+IFS=: read -r -a OVERRIDES <<<"$(env_of PIPESHUB_COMPOSE_OVERRIDES)"
+for f in ${OVERRIDES[@]+"${OVERRIDES[@]}"}; do
+  [ -z "$f" ] || [ -f "$f" ] || { echo "Missing compose file $f. Put it back first: nothing was changed" >&2; exit 1; }
+done
+case "$(env_of DATA_STORE):$(env_of KV_STORE_TYPE)" in
+  :|:redis|neo4j:|neo4j:redis) ;;
+  *) echo "This archive holds Neo4j and Redis data only: nothing was changed" >&2; exit 1 ;;
+esac
+LIST=$(tar tzf "$ARCHIVE")
+for d in mongodb neo4j qdrant redis pipeshub; do
+  grep -q "^data/$d/" <<<"$LIST" || { echo "No data/$d in the archive: nothing was changed" >&2; exit 1; }
+done
+
+PIPESHUB_PROJECT="$PROJECT" ./install.sh --stop   # the backup's project, whatever this directory holds
+RUNNING=$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT")
+[ -z "$RUNNING" ] || { echo "Containers of $PROJECT are still running: no data was changed" >&2; exit 1; }
+# A restore or backup that was cut off can leave a container that still uses a volume
+for v in mongodb_data neo4j_data qdrant_storage redis_data pipeshub_data; do
+  USED=$(docker ps -q --filter "volume=${PROJECT}_$v")
+  [ -z "$USED" ] || { echo "Container $USED still uses ${PROJECT}_$v: no data was changed" >&2; exit 1; }
+done
+[ ! -f .env ] || install -m 600 .env ".env.before-restore-$(date +%Y%m%d-%H%M%S)"
+cp "$ENV_COPY" .env
+chmod 600 .env
+docker compose -p "$PROJECT" create
+
+for pair in mongodb:mongodb_data neo4j:neo4j_data qdrant:qdrant_storage redis:redis_data pipeshub:pipeshub_data; do
+  docker run --rm \
+    -v "${PROJECT}_${pair#*:}":/volume \
+    -v "$ARCHIVE":/backup.tar.gz:ro \
+    ubuntu:24.04 sh -c "find /volume -mindepth 1 -delete && tar --numeric-owner -xzf /backup.tar.gz -C /volume --strip-components=2 data/${pair%:*}"
+done
+
+PIPESHUB_PROJECT="$PROJECT" ./install.sh --yes --no-pull
+EOF
+```
+
+Run it with the archive and the `.env` copy made with it (some commands named that copy `.env.backup-<timestamp>`), as full paths:
+
+```bash
+bash ~/restore-old-pipeshub.sh ~/pipeshub-backups/pipeshub-backup-<timestamp>.tar.gz ~/pipeshub-backups/pipeshub-env-<timestamp>.backup
+```
+
+There is **no tested restore for `pipeshub-full-backup-*` archives** (native database dumps). Do not use the restore commands that were published with them: over existing data, the Qdrant step could fail without saying so. If the original host still runs, take a new backup with the [script above](/deployment/backup-restore#back-up). If the archive is all you have, keep it unchanged and [open an issue](https://github.com/pipeshub-ai/pipeshub-ai/issues) before you try to restore it. **Do not attach the archive or `.env`, or paste their contents:** issues are public, and these files hold your data, passwords and encryption key.
 
 ## Delete everything
 
@@ -104,7 +244,11 @@ On PostgreSQL it asks before it deletes the database. With `--yes` it keeps the 
 
 ## Kubernetes
 
-The chart stores data in PersistentVolumeClaims. Back them up with your cluster's volume snapshot tooling, and keep `secretKey` and the database passwords with the snapshots. See [Kubernetes (Helm)](/deployment/kubernetes).
+The commands on this page are for Docker Compose. For Helm installs, follow [Backup and restore on Kubernetes](/deployment/kubernetes#backup-and-restore).
+
+<Warning>
+On chart 1.3.0 or earlier, files uploaded to **Local** storage are not on any volume, so a volume snapshot does not include them and they are lost when the app pod is replaced. [Copy them out](/deployment/kubernetes#copy-local-storage-files) before you upgrade or restart the app.
+</Warning>
 
 ## Related
 

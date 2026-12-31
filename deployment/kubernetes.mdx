@@ -4,26 +4,43 @@ description: "Install PipesHub on Kubernetes with the Helm chart in the pipeshub
 icon: "dharmachakra"
 ---
 
-The Helm chart lives in [`deployment/helm/pipeshub-ai`](https://github.com/pipeshub-ai/pipeshub-ai/tree/main/deployment/helm/pipeshub-ai) in the pipeshub-ai repository. Its README is the full reference; this page covers the common path.
+The Helm chart lives in [`deployment/helm/pipeshub-ai`](https://github.com/pipeshub-ai/pipeshub-ai/tree/v2.0.0/deployment/helm/pipeshub-ai) in the pipeshub-ai repository. Its [README](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/deployment/helm/pipeshub-ai/README.md) is the full reference; this page covers the common path for release 2.0.0.
+
+Install the chart from a release tag, not from `main`, which can expect things that no released image has. To move an older release to 2.0.0, start at [Upgrade](/deployment/kubernetes#upgrade).
 
 ## Prerequisites
 
 - Kubernetes 1.24 or later
 - Helm 3.11 or later
-- A clone of the pipeshub-ai repository. Run the commands below from its root.
+- Git, `kubectl` and `openssl`
+- A checkout of the release you are installing. Run the commands below from its root:
+
+```bash
+git clone --branch v2.0.0 --depth 1 https://github.com/pipeshub-ai/pipeshub-ai.git
+cd pipeshub-ai
+```
+
 - Optional: External Secrets Operator, if you keep secrets in an external store
+
+The chart and the app image move together: chart 2.0.0 goes with image tag `2.0.0`. Pass `image.tag` on every install and upgrade.
 
 ## Pick a preset
 
 | Preset (values file) | Use for, and footprint |
 |---|---|
-| **Local** `values-local.yaml` | kind, minikube, k3d, k3s, Docker Desktop. One app pod, one each of MongoDB, Kafka, Redis, Qdrant and Neo4j, ReadWriteOnce storage. |
-| **AWS EKS** `values-eks.yaml` | Amazon EKS. gp3 volume per database, MongoDB ×3, Redis primary and replica, Qdrant ×3, Neo4j ×1. |
-| **Cloud HA** `values-cloud.yaml` | GKE, AKS, or any cluster with ReadWriteMany storage. Two app pods with autoscaling. Not for EKS. |
+| **Local** `values-local.yaml` | kind, minikube, k3d, Docker Desktop. One app pod, one each of MongoDB, Redis, Qdrant and Neo4j, ReadWriteOnce storage. |
+| **Amazon EKS** `values-eks.yaml` | [EKS guide](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/docs/deployment/aws-eks.md). Two app pods, MongoDB ×3, Redis primary and replica, Qdrant ×3, Neo4j ×1. |
+| **Google GKE** `values-gke.yaml` | [GKE guide](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/docs/deployment/gke.md), not yet tested on a live cluster. |
+| **Azure AKS** `values-aks.yaml` | [AKS guide](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/docs/deployment/aks.md). |
+| **k3s** `values-k3s.yaml` | [k3s guide](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/docs/deployment/k3s.md). |
+| **OpenShift** `values-openshift.yaml` | [OpenShift guide](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/docs/deployment/openshift.md). |
+| **Cloud HA** `values-cloud.yaml` | Any other cluster with ReadWriteMany storage. Two app pods. See [below](/deployment/kubernetes#any-other-cluster). |
 
-For EKS, the repository has a one-command script and a step-by-step guide: [Deploy PipesHub on Amazon EKS](https://github.com/pipeshub-ai/pipeshub-ai/blob/main/docs/deployment/aws-eks.md).
+If your platform has a guide, follow that guide instead of the steps below. A new install uses Redis Streams as the message broker, so there are no Kafka pods.
 
 ## Install
+
+**Where uploaded files go:** the local, GKE, AKS, k3s and cloud presets keep Local storage on the app's volume, so files survive restarts and upgrades. The EKS preset has no such volume. With more than one app pod, use Amazon S3 or Azure Blob Storage: choose it on the Storage step during onboarding, before anyone uploads a file.
 
 <Steps>
   <Step title="Build the chart dependencies">
@@ -33,6 +50,35 @@ For EKS, the repository has a one-command script and a step-by-step guide: [Depl
     helm dependency build ./deployment/helm/pipeshub-ai
     ```
   </Step>
+  <Step title="Write your secrets file">
+    This generates every password and key once. Keep the file somewhere safe and out of version control: you pass it again on each upgrade, and the data cannot be read without `secretKey`. The command refuses to overwrite an existing file.
+
+    ```bash
+    (
+    set -euC
+    umask 077
+    SECRET_KEY=$(openssl rand -hex 32)
+    MONGO_PASSWORD=$(openssl rand -hex 16)
+    REDIS_PASSWORD=$(openssl rand -hex 16)
+    NEO4J_PASSWORD=$(openssl rand -hex 16)
+    QDRANT_KEY=$(openssl rand -hex 32)
+    cat > pipeshub-secrets.yaml <<EOF
+    secretKey: "$SECRET_KEY"
+    mongodb:
+      auth:
+        rootPassword: "$MONGO_PASSWORD"
+    redis:
+      auth:
+        password: "$REDIS_PASSWORD"
+    neo4j:
+      auth:
+        password: "$NEO4J_PASSWORD"
+    qdrant:
+      apiKey: "$QDRANT_KEY"
+    EOF
+    )
+    ```
+  </Step>
   <Step title="Install (local preset)">
     Keep the release name `pipeshub-ai` so the Service is also named `pipeshub-ai`.
 
@@ -40,17 +86,11 @@ For EKS, the repository has a one-command script and a step-by-step guide: [Depl
     helm upgrade --install pipeshub-ai ./deployment/helm/pipeshub-ai \
       --namespace pipeshub-local --create-namespace \
       -f ./deployment/helm/pipeshub-ai/values-local.yaml \
-      --set secretKey="$(openssl rand -hex 32)" \
-      --set mongodb.auth.rootPassword="change-me" \
-      --set redis.auth.password="change-me" \
-      --set neo4j.auth.password="change-me" \
-      --set qdrant.apiKey="$(openssl rand -hex 32)" \
-      --set "mongodb.auth.usernames[0]=pipeshub" \
-      --set "mongodb.auth.passwords[0]=$(openssl rand -hex 16)" \
-      --set "mongodb.auth.databases[0]=pipeshub"
+      -f pipeshub-secrets.yaml \
+      --set image.tag=2.0.0
     ```
 
-    Add `--set image.tag=slim` for the smaller image, which downloads models on first use. On kind or minikube, load the image into the cluster first (`kind load docker-image` or `minikube image load`).
+    Use `--set image.tag=2.0.0-slim` for the smaller image, which downloads models on first use. On kind or minikube you can load the image into the cluster first (`kind load docker-image` or `minikube image load`).
   </Step>
   <Step title="Open the UI">
     ```bash
@@ -67,46 +107,111 @@ For EKS, the repository has a one-command script and a step-by-step guide: [Depl
       -o jsonpath='{.data.setup-token}' | base64 -d
     ```
 
-    To choose your own, set `setupToken` when you install. If you use your own Secret, add the key `setup-token` to it, or read the token from the app's log (search for `Setup token`). Releases up to 1.3.0 do not ask for it.
+    To choose your own, set `setupToken` when you install. If you use your own Secret, add the key `setup-token` to it, or read the token from the app's log (search for `Setup token`).
   </Step>
 </Steps>
 
-`deployment/helm/local-setup-kind-cluster.sh` creates a kind cluster, loads the image and installs the chart in one go.
+`APP_IMAGE=pipeshubai/pipeshub-ai:2.0.0 ./deployment/helm/local-setup-kind-cluster.sh` creates a kind cluster, loads the image and installs the chart in one go. It generates its own secrets. If the cluster already has an install, the script upgrades it.
 
-## Cloud install
+## Any other cluster
 
-For `values-cloud.yaml`, also set the storage classes, the ingress and the public URL:
+<Warning>
+The first account becomes the administrator. The sign-up page asks for the setup token, so keep that token private. To be safe, install with the ingress off, create the account through `kubectl port-forward`, and then turn the ingress on.
+</Warning>
+
+Build the dependencies and write `pipeshub-secrets.yaml` as above. Then save your cluster's settings in `pipeshub-cloud.yaml`, and keep that file too:
+
+```yaml
+global:
+  storageClass: <block-class>
+  # New installs only: puts the class above on the database volumes too.
+  # Do not add it to an existing release; those volume claims cannot change.
+  applyStorageClassToStatefulSets: true
+persistence:
+  storageClass: <rwx-class>
+ingress:
+  className: <your ingress class>
+  hosts:
+    - host: pipeshub.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+config:
+  frontendPublicUrl: https://pipeshub.example.com
+  allowedOrigins: https://pipeshub.example.com
+  sandboxMode: broker
+sandbox:
+  dind:
+    enabled: true
+```
+
+Install with the ingress off:
 
 ```bash
 helm upgrade --install pipeshub-ai ./deployment/helm/pipeshub-ai \
   --namespace pipeshub --create-namespace \
   -f ./deployment/helm/pipeshub-ai/values-cloud.yaml \
-  --set global.storageClass=<block-class> \
-  --set persistence.storageClass=<rwx-class> \
-  --set ingress.className=<alb|gce|nginx> \
-  --set 'ingress.hosts[0].host=pipeshub.example.com' \
-  --set 'ingress.hosts[0].paths[0].path=/' \
-  --set 'ingress.hosts[0].paths[0].pathType=Prefix' \
-  --set config.frontendPublicUrl=https://pipeshub.example.com \
-  --set config.allowedOrigins=https://pipeshub.example.com \
-  --set secretKey="$(openssl rand -hex 32)" \
-  --set qdrant.apiKey="$(openssl rand -hex 32)" \
-  --set sandbox.dind.enabled=true
+  -f pipeshub-cloud.yaml \
+  -f pipeshub-secrets.yaml \
+  --set image.tag=2.0.0 \
+  --set ingress.enabled=false
 ```
 
-The chart refuses to install with the default coding sandbox (`docker`) unless it has a Docker daemon. `sandbox.dind.enabled=true` adds one as a sidecar, which needs a privileged container. Instead, set `config.dockerHost` to a daemon you run, or set `config.sandboxMode=e2b`. See [Other settings](#other-settings).
+Create the admin account:
 
-Also add the database password flags from the local install (`mongodb.auth.*`, `redis.auth.password`, `neo4j.auth.password`) with your own values.
+```bash
+kubectl port-forward -n pipeshub svc/pipeshub-ai 3001:3001
+```
 
-Set `global.storageClass` for the databases and `persistence.storageClass` for the shared app volume, which must be ReadWriteMany:
+Open `http://localhost:3001` and sign up with the [setup token](/deployment/kubernetes#install) (here the namespace is `pipeshub`). Choose S3 or Azure Blob Storage on the Storage step. Then add TLS for your host (`ingress.tls` or your ingress controller's annotations) and run the same command without the last flag:
 
-- **GKE:** `global.storageClass=standard-rwo`, `persistence.storageClass=filestore-csi`
-- **AKS:** `global.storageClass=managed-csi`, `persistence.storageClass=azurefile-csi`
-- **On-premises:** any block storage for `global.storageClass`, and any ReadWriteMany storage (NFS, CephFS) for `persistence.storageClass`
+```bash
+helm upgrade --install pipeshub-ai ./deployment/helm/pipeshub-ai \
+  --namespace pipeshub --create-namespace \
+  -f ./deployment/helm/pipeshub-ai/values-cloud.yaml \
+  -f pipeshub-cloud.yaml \
+  -f pipeshub-secrets.yaml \
+  --set image.tag=2.0.0
+```
+
+Agents run code in sandboxes, which need a Docker daemon. `sandbox.dind.enabled: true` adds one in a privileged container, and `sandboxMode: broker` puts it in a pod of its own, away from the app's secrets. The chart refuses a new install that enables the daemon without choosing a mode. Instead, set `config.dockerHost` to a daemon you run, or set `config.sandboxMode: e2b`. See [Other settings](/deployment/kubernetes#other-settings).
+
+Set `global.storageClass` for the databases and `persistence.storageClass` for the shared app volume, which must be ReadWriteMany, for example Longhorn for the first and CephFS or NFS for the second.
 
 The chart refuses to install more than one app replica unless the shared volume is ReadWriteMany.
 
 Only port 3001 is exposed through the ingress. If you use OAuth connectors or provider webhooks, also expose port 8088 on a second host and set `config.connectorPublicBackend` to its public URL. See the chart README for the values.
+
+## Amazon EKS
+
+The repository has a one-command script and a step-by-step guide: [Deploy PipesHub on Amazon EKS](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/docs/deployment/aws-eks.md). `--inbound-cidrs` lists the addresses that may reach the load balancer, such as your office and VPN. Include the address of the machine you run the script from:
+
+```bash
+./deployment/helm/aws/deploy.sh --domain pipeshub.example.com --region us-east-1 \
+  --inbound-cidrs 203.0.113.0/24
+```
+
+The script installs image `2.0.0-slim`. When it finishes, it prints the S3 bucket it made. Sign up with the setup token, then choose S3 on the Storage step and enter that bucket and region, before anyone uploads a file. The guide shows how to open the site to more addresses afterwards.
+
+Some passages in the guide are for images up to 1.3.0, such as the settings `image.capabilities: none` and `readOnlyRootFilesystem: false`. Leave those out for 2.0.0.
+
+## Before you uninstall
+
+`helm uninstall` keeps the Secret `pipeshub-ai-secrets` (the encryption key), the app's volume and the database volumes, with one exception: a **standalone MongoDB**, as releases upgraded from the 1.3.0 local preset have, keeps its volume only with `mongodb.persistence.resourcePolicy=keep`. If you did not set that during the upgrade, run an upgrade with it before you uninstall, or the application database can be deleted. It deletes the other Secrets the chart made, such as `pipeshub-ai-mongodb` and `pipeshub-ai-redis`. If you install again under the same name and namespace, use the same passwords and the same `secretKey`, or leave `secretKey` empty to reuse the kept one.
+
+Releases installed with chart 1.3.0 or earlier are different: there, uninstalling also deletes the encryption key, the app's volume and, with the local preset, the MongoDB volume. Save everything first.
+
+Save the Secrets and your values before you uninstall (use your namespace):
+
+```bash
+(
+umask 077
+kubectl get secret pipeshub-ai-secrets pipeshub-ai-mongodb pipeshub-ai-redis -n pipeshub --ignore-not-found -o yaml > pipeshub-ai-secrets-backup.yaml
+helm get values pipeshub-ai -n pipeshub -o yaml > pipeshub-values-backup.yaml
+)
+```
+
+Both files contain credentials. With `existingSecrets`, the Secret you created is yours and is not deleted. With another release name, the names start with `<release>-pipeshub-ai` or `<release>`; check with `kubectl get secret`.
 
 ## Required secrets
 
@@ -114,22 +219,196 @@ Only port 3001 is exposed through the ingress. If you use OAuth connectors or pr
 - `qdrant.apiKey` has no default. The chart refuses to render without it, and refuses the old shared defaults such as `api_key`. Generate one with `openssl rand -hex 32`.
 - `arango.auth.rootPassword` may not be `root`, if you use ArangoDB.
 
-On a later `helm upgrade` you can leave `qdrant.apiKey` unset; the chart reuses the key in the release Secret. `helm template`, `--dry-run=client`, Argo CD and Flux cannot read the cluster, so they need it every time.
+On a later `helm upgrade` you can leave `qdrant.apiKey` unset; the chart reuses the key in the release Secret. `helm template`, `--dry-run=client` and Argo CD cannot read the cluster, so they need it every time. With the cloud preset, their upgrade renders also need `mongodb.auth.replicaSetKey`: use the `mongodb-replica-set-key` value from the `pipeshub-ai-mongodb` Secret.
 
-The chart can also read secrets from existing Kubernetes Secrets (`secretManagement.existingSecrets`) or from External Secrets Operator (`secretManagement.externalSecrets`).
+## Use your own Secret
+
+The chart can read secrets from a Kubernetes Secret you create (`secretManagement.existingSecrets`) or from External Secrets Operator (`secretManagement.externalSecrets`). These settings alone do **not** reach the bundled MongoDB and Redis: they would start with their own random passwords while the app uses yours. Point them at the same Secret, as below, or use your own databases.
+
+Use this for a new install. On an existing release the values in the Secret must match the passwords and the key already in use, and the change replaces the app pod.
+
+Create the Secret. `mongodb-password` and `mongodb-root-password` must be the same value, and `mongodb-username` must be `root`:
+
+```bash
+kubectl create namespace pipeshub
+MONGO_PASSWORD="$(openssl rand -hex 16)"
+kubectl create secret generic pipeshub-secrets -n pipeshub \
+  --from-literal=secret-key="$(openssl rand -hex 32)" \
+  --from-literal=mongodb-username=root \
+  --from-literal=mongodb-password="$MONGO_PASSWORD" \
+  --from-literal=mongodb-root-password="$MONGO_PASSWORD" \
+  --from-literal=mongodb-replica-set-key="$(openssl rand -hex 32)" \
+  --from-literal=redis-password="$(openssl rand -hex 16)" \
+  --from-literal=neo4j-password="$(openssl rand -hex 16)" \
+  --from-literal=qdrant-api-key="$(openssl rand -hex 32)"
+```
+
+Then pass this file instead of `pipeshub-secrets.yaml`:
+
+```yaml
+# pipeshub-existing-secret.yaml
+secretManagement:
+  existingSecrets:
+    enabled: true
+    appSecretName: pipeshub-secrets
+mongodb:
+  auth:
+    existingSecret: pipeshub-secrets
+redis:
+  auth:
+    existingSecret: pipeshub-secrets
+    existingSecretPasswordKey: redis-password
+```
+
+With External Secrets Operator, leave `secretManagement.externalSecrets.targetSecretName` unset (the bundled Neo4j and Qdrant do not follow it), and have the operator write the two extra MongoDB keys:
+
+```yaml
+# pipeshub-external-secret.yaml
+secretManagement:
+  externalSecrets:
+    enabled: true
+    secretStoreRef:
+      name: <your-store>
+      kind: ClusterSecretStore
+    remoteRefs:
+      secretKey: pipeshub/secret-key
+      mongodbUsername: pipeshub/mongodb/username   # value: root
+      mongodbPassword: pipeshub/mongodb/password
+      redisPassword: pipeshub/redis/password
+      neo4jPassword: pipeshub/neo4j/password
+      qdrantApiKey: pipeshub/qdrant/api-key
+    extraRemoteRefs:
+      mongodb-root-password: pipeshub/mongodb/password
+      mongodb-replica-set-key: pipeshub/mongodb/replica-set-key
+mongodb:
+  auth:
+    existingSecret: pipeshub-ai-secrets
+redis:
+  auth:
+    existingSecret: pipeshub-ai-secrets
+    existingSecretPasswordKey: redis-password
+```
 
 ## Upgrade
 
+### From 1.x to 2.0
+
+Read [Upgrading to 2.0](/deployment/upgrade-to-2-0) first, and from 0.x also [Upgrading to 1.0](/deployment/upgrade-to-1-0). On EKS, use the flags that the chart's guide gives for EKS in step 4.
+
+1. **Copy the files out of Local storage,** if anyone uploaded files there. The upgrade replaces the app pod, and on 1.3.0 or earlier [those files are lost with it](/deployment/kubernetes#copy-local-storage-files).
+2. **Take a backup** of the Secrets and volumes: see [Backup and restore](/deployment/kubernetes#backup-and-restore).
+3. **Check out the new release:**
+
+   ```bash
+   git fetch --depth 1 origin tag v2.0.0
+   git checkout v2.0.0
+   helm dependency build ./deployment/helm/pipeshub-ai
+   ```
+
+4. **Run the loop in [Upgrading Qdrant](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/deployment/helm/pipeshub-ai/README.md#upgrading-qdrant).** It upgrades the whole release and takes Qdrant through each version in between. A plain `helm upgrade` stops at Qdrant. Set the loop's first lines to your release. For the local preset of 1.3.0:
+
+   ```bash
+   NS=pipeshub-local REL=pipeshub-ai
+   FLAGS=(-f ./deployment/helm/pipeshub-ai/values-local.yaml -f pipeshub-secrets.yaml
+     --set image.tag=2.0.0
+     --set messageBroker.type=kafka
+     --set mongodb.architecture=standalone
+     --set mongodb.persistence.resourcePolicy=keep)
+   ```
+
+   - `messageBroker.type=kafka` keeps the Kafka that the 1.3.0 presets installed. The new presets use Redis Streams, and moving an existing release to it is not supported yet: without this flag the upgrade is refused.
+   - `mongodb.architecture=standalone` keeps the single MongoDB of the local preset. `resourcePolicy=keep` makes `helm uninstall` leave its volume, which holds the application database. Leave both out for the other presets. You can [convert it to a replica set](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/deployment/helm/pipeshub-ai/README.md#standalone-mongodb-to-a-replica-set) later.
+
+5. **Cloud preset only: remove the MongoDB arbiter** right after the loop, with the steps in [Upgrading a release that runs an arbiter](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/deployment/helm/pipeshub-ai/README.md#upgrading-a-release-that-runs-an-arbiter-cloud-ha-openshift). The 1.3.0 cloud preset had one and 2.0.0 does not. Until you remove it from the replica set, MongoDB stops accepting writes as soon as one member is down.
+
+Keep passing the Kafka and MongoDB settings on every later upgrade, or put them in your values file.
+
+### Later upgrades
+
+Check out the new release tag, then upgrade with the same values files and settings you installed with. For 2.0.0:
+
 ```bash
-helm upgrade pipeshub-ai ./deployment/helm/pipeshub-ai --reuse-values \
-  --set image.tag=<tag>
+helm dependency build ./deployment/helm/pipeshub-ai
+helm upgrade pipeshub-ai ./deployment/helm/pipeshub-ai \
+  --namespace pipeshub-local \
+  -f ./deployment/helm/pipeshub-ai/values-local.yaml \
+  -f pipeshub-secrets.yaml \
+  --set image.tag=2.0.0
 ```
 
-Before upgrading from 1.x to 2.0, read [Upgrading to 2.0](/deployment/upgrade-to-2-0): Qdrant has to be upgraded one version at a time.
+For another preset, use your namespace and pass that preset, your own values file and your secrets file. On EKS, follow the upgrade section of its guide instead.
 
-Before upgrading to 1.0, read [Upgrading to 1.0](/deployment/upgrade-to-1-0). A release installed without `qdrant.apiKey` ran with the public default key, and its first upgrade fails until you set a new one. The chart README has a procedure for that change. It stops the app while Qdrant restarts on the new key, so no request fails with the old one.
+If you installed with `--set` flags and have no values files, export what the release holds and pass that, also as the `-f` file in the loop above. It keeps your passwords and encryption key:
+
+```bash
+(umask 077; helm get values pipeshub-ai -n pipeshub-local -o yaml > pipeshub-current.yaml)
+helm upgrade pipeshub-ai ./deployment/helm/pipeshub-ai \
+  --namespace pipeshub-local \
+  -f ./deployment/helm/pipeshub-ai/values-local.yaml \
+  -f pipeshub-current.yaml \
+  --set image.tag=2.0.0
+```
+
+Do not use `--reuse-values` to move to a new release: it keeps the old chart's defaults, and settings the new chart added are missing. If you set `image.capabilities=none` for an older image, take it out. Never generate a new `secretKey` or database password during an upgrade.
+
+A release installed without `qdrant.apiKey` ran with the public default key, and its first upgrade fails until you set a new one. The chart's guide has [a procedure for that change](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/deployment/helm/pipeshub-ai/README.md#upgrading-a-release-that-still-uses-api_key). It stops the app while Qdrant restarts on the new key, so no request fails with the old one.
+
+## Copy Local storage files
+
+This is for releases on chart 1.3.0 or earlier, which kept Local storage on a temporary disk in the app pod. If anyone has uploaded files to Local storage, copy them out while the app pods are still running, before you upgrade, uninstall, scale down or drain a node. We have not tested these commands on a cluster.
+
+Stop uploads, then list the app pods (use your namespace):
+
+```bash
+kubectl get pods -n <namespace> -l app.kubernetes.io/component=main
+```
+
+**If more than one pod is listed, each one holds different files. Copy from every pod, each into its own folder.** Older cloud and EKS installs run several. Run this once per pod:
+
+```bash
+kubectl cp -n <namespace> -c pipeshub-ai <app-pod>:/home/user/.local ./pipeshub-local-storage-<app-pod>
+```
+
+For each pod, check that both sides have the same number of files:
+
+```bash
+kubectl exec -n <namespace> -c pipeshub-ai <app-pod> -- find /home/user/.local -type f | wc -l
+find ./pipeshub-local-storage-<app-pod> -type f | wc -l
+```
+
+If the counts differ, copy that pod again. If the folder is missing or a command fails, do not assume that the pod has no uploads: find out where its files are before you replace it.
+
+Copy from all the pods without delay. Then list them again, compare with your first list, and copy from any you have not copied yet. If a pod from the first list went away before you copied it, its files are lost. Keep every folder as it is. If two folders hold the same path with different content (`diff -rq <folder-a> <folder-b>` shows it), keep both and never copy one over the other.
+
+Uploads are in the folder named after the mount name in your storage settings (`PipesHub` by default). The commands copy the whole `.local` folder, so they work with any name. A new pod does not get the files back, and copying them into the new volume is not enough: each document records the full path of its file. [The chart's guide](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/deployment/helm/pipeshub-ai/README.md?plain=1#L253-L263) explains this.
+
+## Backup and restore
+
+The chart has no backup job, backup script or restore procedure. You have to run backups with your own tools and test a restore yourself. On EKS, the EKS guide has [snapshot and restore steps](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/docs/deployment/aws-eks.md#10-backups-and-restore).
+
+Save all of these, from the same point in time:
+
+| What | Where |
+|---|---|
+| Encryption key and passwords | Secrets `pipeshub-ai-secrets`, `pipeshub-ai-mongodb` and `pipeshub-ai-redis` (or your own Secret), and your values files |
+| Databases and queues | The volume claims of MongoDB, Redis, Qdrant and Neo4j (data and logs), and of Kafka, ArangoDB and etcd if you use them |
+| App data volume | Volume claim `pipeshub-ai` (not with the EKS preset) |
+| Uploaded files | Your S3 bucket or Azure container. With Local storage, they are in the folder `local-storage` of the app data volume. On chart 1.3.0 or earlier they are on **no** volume: [copy them out](/deployment/kubernetes#copy-local-storage-files) |
+
+List the claims with `kubectl get pvc -n pipeshub`. For a consistent set of volume snapshots, stop writes first: note the replica counts, scale the app to zero and wait for its pods to go, then scale the database StatefulSets to zero, and any database Deployments (`kubectl get deployment` lists them).
+
+**On chart 1.3.0 or earlier with Local storage, do not scale the app down.** That deletes the uploaded files. [Copies](/deployment/kubernetes#copy-local-storage-files) keep their content safe, but scaling up again does not bring them back in the app. Copy the files out, then take the snapshots while the app runs, and treat those as crash-consistent.
+
+```bash
+kubectl get deployment,statefulset -n pipeshub
+kubectl scale deployment/pipeshub-ai -n pipeshub --replicas=0
+```
+
+Take the snapshots with your storage provider or CSI `VolumeSnapshot`, then scale everything back to the counts you noted. Snapshots of running databases are crash-consistent at best.
 
 ## Other settings
+
+Applying a setting with `helm upgrade` can replace the app pod, so [copy Local storage files](/deployment/kubernetes#copy-local-storage-files) first.
 
 - **Telemetry:** `telemetry.collection.enabled: false` turns collection off.
 - **Behind an ingress:** the client IP is read from one proxy hop when the ingress is enabled. Set `trustProxy` to change that.
@@ -140,6 +419,8 @@ Before upgrading to 1.0, read [Upgrading to 1.0](/deployment/upgrade-to-1-0). A 
 ## Check before production
 
 - Set every password, `secretKey` and `qdrant.apiKey` to strong values.
+- Create the admin account before you expose the app.
+- Store files in S3, and test a restore.
 - Configure ingress and TLS.
 - Keep `podDisruptionBudget` on (the default; `values-local.yaml` turns it off) and enable `networkPolicy` only after you have set its rules for your cluster. The defaults allow ingress from a namespace labelled `name: ingress-nginx` and from pods in the same namespace, and allow TCP egress only to pods in the same namespace, so enabling it as is blocks external model APIs and connectors. Add what you need with `networkPolicy.extraEgress`, and test traffic in and out before you rely on it.
 - Test the upgrade in a non-production namespace first.

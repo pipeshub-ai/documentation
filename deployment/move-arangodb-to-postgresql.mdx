@@ -14,7 +14,7 @@ Do not change `DATA_STORE` yourself. The graph holds your records and who may se
 
 ## Before you start
 
-- **Upgrade first.** The command is in releases after 2.1.0. Run `./install.sh --upgrade --version X.Y.Z` with the latest 2.x release. If `IMAGE_TAG` in `.env` ends in `-slim`, keep that ending. Without `--version`, an install pinned to a release stays on it.
+- **Upgrade first.** The command is in releases after 2.1.0. [Upgrade](/deployment/overview#day-two-operations) to the latest 2.x release, with its deployment files. An install pinned to a release needs `./install.sh --upgrade --version X.Y.Z`. If `IMAGE_TAG` in `.env` ends in `-slim`, keep that ending.
 - **Plan for downtime.** PipesHub is unavailable from the moment you confirm until the command ends. The time depends on how much you have indexed. The backup is often the longest part, because it includes several GB of downloaded model files.
 - **Free some disk space.** You need room for the backup and for a second copy of your documents and graph.
 - **Back up what the command does not.** Its backup covers the Docker volumes of the install and `.env`. It leaves out stores you run elsewhere (an external Qdrant, for example), your own Compose files and custom CA files.
@@ -58,7 +58,7 @@ scripts/move-arangodb-to-postgres.sh --back
 
 ## What it refuses
 
-The command refuses these installs and changes nothing. `--check` names what is in the way.
+The command refuses these before PipesHub stops, and moves no data. `--check` names what is in the way.
 
 - An install with custom sources
 - An install with a connector deletion under way
@@ -78,6 +78,7 @@ What people add after the move is only in PostgreSQL. Going back then means rest
 
 ```bash
 scripts/pipeshub-backup.sh restore backups/<backup folder> --overwrite
+./install.sh --no-pull              # starts MongoDB and ArangoDB again
 ```
 
 If you used `--no-backup`, restore the backup you made yourself. For one made with the steps in Backup and restore, follow [Restore](/deployment/backup-restore#restore).

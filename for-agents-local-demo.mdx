@@ -87,13 +87,15 @@ done
 
 They open `http://localhost:<APP_PORT>`:
 
-1. Create the first account (Individual is enough).
+1. Create the first account. The page asks for a **setup token**: the installer prints it at the end, and it is `PIPESHUB_SETUP_TOKEN` in `.env` in the install directory (`grep '^PIPESHUB_SETUP_TOKEN=' .env` shows only that line). It works until the account exists.
 2. Onboarding: configure an **LLM**. Paste a vendor API key into the form (not into chat), **or** pick [Ollama](/ai-models/llm/ollama): a model they already have installed (`ollama list`), endpoint left at the default `http://host.docker.internal:11434`. Compose already maps that hostname to the host (`docker-compose.yml` `extra_hosts`). Confirm from the install directory:
 
    ```bash
    docker compose -p "$PIPESHUB_PROJECT" exec pipeshub-ai \
      curl -sf http://host.docker.internal:11434/api/tags
    ```
+
+   If that fails on Linux, the host firewall or Ollama's listen address is in the way: see [Local models on a Linux Docker host](/ai-models/local-models-on-linux).
 
    Embedding: system default is fine for a demo.
 3. Developer Settings: create an [OAuth app](/mcp/overview#step-1-create-an-oauth-app) **or** a [personal access token](/developer/personal-access-tokens). They put the PAT in a **local env file** or the client's secret store — never paste it into chat.

@@ -269,15 +269,14 @@ Click the instance card to open the **Overview** panel. This is where you'll com
   />
 </div>
 
-**Records Status** — tells you how the sync is going:
+**Records** — tells you how the sync is going:
 
-- **Total** — how many files the connector has picked up so far
-- **Failed** — files it couldn't read (usually a permission problem)
-- **Unsupported** — files it *can* store but can't content-index (videos, audio, archives, and other unsupported formats)
-- **Processing** — files currently being read and indexed
-- **Not Started** — files waiting in the queue
+- **Searchable** — files that are indexed, out of all the files the connector has picked up so far
+- **Being indexed** — files waiting in the queue or being read and indexed now, with an estimate of the time left
+- **Couldn't be indexed** — files it couldn't read (usually a permission problem)
+- **Not indexed** — files it *can* store but can't content-index (videos, audio, archives, and other unsupported formats), and empty files
 
-**Records by Type** — a breakdown of what kinds of files got indexed.
+**Show details** — a breakdown of what kinds of files got indexed.
 
 **Buttons you'll use here:**
 
@@ -285,7 +284,7 @@ Click the instance card to open the **Overview** panel. This is where you'll com
 - **Full sync** — re-scan everything from scratch (use sparingly, it's slow)
 - **Manage Configuration** — re-opens the two tabs from Steps 5–7 so you can change credentials or filters later
 
-That's it — once **Not Started** and **Processing** both hit zero, all supported files are content-indexed and searchable in PipesHub. Unsupported files remain synced but aren't searchable by content.
+That's it — once **Being indexed** hits zero, indexing has finished and the files counted under **Searchable** can be found in PipesHub. Files it couldn't read are counted under **Couldn't be indexed**. Unsupported and empty files remain synced, under **Not indexed**, but aren't searchable by content.
 
 </div>
 
@@ -442,7 +441,7 @@ Walk through these in order:
 
 1. Are your filters too strict? Open **Manage Configuration** and check.
 2. Does the service account actually have read access to objects, not just buckets?
-3. Look at the **Failed** tile on the Overview panel — errors there will tell you why.
+3. Look at **Couldn't be indexed** and **Needs attention** on the Overview panel — the reasons there will tell you why.
 4. Any files at all in the bucket you picked?
 
 ---
@@ -472,8 +471,8 @@ Most often, the service account key was rotated or deleted in Google Cloud.
 
 **Files are synced but I can't find them in search**
 
-- **Processing** tile still above zero? Indexing hasn't finished yet — give it time.
-- Files showing as **Unsupported**? That's expected for unsupported formats such as videos, audio, and archives — they're stored but their content can't be indexed.
+- **Being indexed** still above zero? Indexing hasn't finished yet — give it time.
+- Files counted under **Not indexed** as **File type not supported**? That's expected for unsupported formats such as videos, audio, and archives — they're stored but their content can't be indexed.
 - Password-protected or encrypted PDFs can't be indexed either.
 
 ---
@@ -519,7 +518,7 @@ Most often, the service account key was rotated or deleted in Google Cloud.
   - Code — Python, JavaScript, Java, Go, and most others
   - Images — JPG, PNG, WebP
 
-  **Stored but not searchable by content** (they'll show up as **Unsupported**):
+  **Stored but not searchable by content** (they're counted under **Not indexed** as **File type not supported**):
   - GIF images
   - Video and audio
   - Archives — ZIP, RAR, TAR

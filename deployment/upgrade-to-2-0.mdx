@@ -1,0 +1,137 @@
+---
+title: "Upgrading to 2.0"
+description: "What to do before and after upgrading a PipesHub install from 1.x to 2.0: the backup, the storage upgrades that can't be undone, and the 21-day grace period for permission sync"
+icon: "arrow-up"
+---
+
+PipesHub 2.0 converts some stored data one way, and **permission sync** and **SAML single sign-on** now need a license key. Read this page before you upgrade. The full list of changes is in the [2.0.0 release notes](https://github.com/pipeshub-ai/pipeshub-ai/releases/tag/v2.0.0).
+
+Upgrading from 0.x? Read [Upgrading to 1.0](/deployment/upgrade-to-1-0) as well.
+
+## What changes with license keys
+
+**Permission sync** copies who can see what from each source. In production it now needs a license key. Without one, a company-wide connector that reads access from its source is visible only to the person who set it up. [Editions and license keys](/editions) explains what does and does not need a key.
+
+This matters to you if your install has company-wide connectors such as Google Drive, SharePoint, Confluence, Jira or Slack, or if more than 5 people have connected the same source as a personal connector.
+
+- **Nothing changes on the day you upgrade.** If your install already uses permission sync when it first starts on 2.0, it gets a **21-day grace period**, counted from that first start. It works offline.
+- **During the grace period**, everything works as before. Admins are reminded to install a key.
+- **When the grace period ends without a key**, each company-wide connector that reads access from its source is limited to the person who set it up. Storage, database, web and RSS connectors stay open to everyone. Personal connectors and shared collections are not affected.
+- **Nothing is deleted** at any point. Installing a key brings access back after one full sync of each connector.
+
+An install that does not use permission sync when it upgrades gets no grace period, because nothing it uses changes. Adding such connectors later does not start one: install a key first.
+
+[SAML SSO](/auth/saml) has no grace period: it is offered as soon as a key covers it. PipesHub 1.x had SAML only in the Enterprise Edition. An install that moves from there to the open-source build keeps its saved SAML settings.
+
+## Before you upgrade
+
+<Steps>
+  <Step title="Back up">
+    **Without a backup from before the upgrade, you can't go back to 1.x.** On Docker Compose, use the [backup commands for 1.x](https://github.com/pipeshub-ai/pipeshub-ai/blob/main/deployment/docker-compose/ADVANCED_DEPLOYMENT.md#going-back-to-1x), which come with the matching commands to go back. They copy every volume, the install folder and `.env`. A database that runs outside the install needs its own backup from the same moment.
+  </Step>
+  <Step title="Plan the downtime and the disk space">
+    PipesHub is down while its databases are upgraded and it restarts. How long that takes depends on how much data Qdrant and MongoDB hold. The installer offers to copy the Qdrant data before it converts it, so leave free disk space for a second copy.
+  </Step>
+  <Step title="Check FRONTEND_PUBLIC_URL">
+    Make sure `FRONTEND_PUBLIC_URL` is the address your users open (scheme, host and port). Buying on the License page needs it, because Stripe sends you back there, and a key from our team may be issued for that address. See [Environment variables](/deployment/environment-variables#core).
+  </Step>
+  <Step title="Allow the billing service">
+    Trials, development keys, buying and a bought key's daily refresh go to `https://pay.pipeshub.com`. If your network allows outbound traffic only to listed hosts, allow it on port 443. An install that must not reach the internet can use a key from our team instead. See [What the license check sends](/editions#what-the-license-check-sends).
+  </Step>
+  <Step title="Set up email">
+    The grace-period reminders are emailed to admins only if [SMTP](/smtp) is set up. Without it, admins see them only in the app.
+  </Step>
+  <Step title="Check scripts and integrations that call the API">
+    Some calls behave differently in 2.0. For example, chat needs a token that belongs to a person, and new personal access tokens always expire. See [API changes that can break a client](https://github.com/pipeshub-ai/pipeshub-ai/releases/tag/v2.0.0) in the release notes.
+  </Step>
+  <Step title="Tell your users">
+    If you won't have a key before the grace period ends, people other than each connector's creator will stop finding that connector's content. Let them know before it happens.
+  </Step>
+</Steps>
+
+## Upgrade
+
+### Docker Compose
+
+In your `pipeshub` folder, or the folder that holds it, run:
+
+```bash
+curl -fsSL https://get.pipeshub.com/install | bash -s -- --upgrade --version 2.0.0
+```
+
+On the slim image, use `--version 2.0.0-slim`.
+
+From a clone of the repository, check out `v2.0.0` and run `./install.sh --upgrade --version 2.0.0` (or `2.0.0-slim`). Without a version, an install pinned to an older release stays on it. If your clone builds its own image, leave out `--version`.
+
+<Warning>
+  Use the installer, not `docker compose up`. Qdrant refuses to start on 1.x data until the installer has converted it.
+</Warning>
+
+### Kubernetes
+
+Qdrant has to be upgraded one version at a time, so read [Upgrading Qdrant](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/deployment/helm/pipeshub-ai/README.md#upgrading-qdrant) in the chart's guide before you run `helm upgrade`. Some chart settings were removed or have new defaults: see **Settings (Helm)** in the [release notes](https://github.com/pipeshub-ai/pipeshub-ai/releases/tag/v2.0.0).
+
+### What happens to your databases
+
+| Store | What happens | What you do |
+|---|---|---|
+| **Qdrant** | Its data is converted from 1.15 to 1.20, one version at a time. It can't be converted back. | Docker Compose: nothing, the installer does it. Kubernetes: follow the chart's guide above. |
+| **MongoDB** on Docker Compose | A standalone database becomes a replica set with one member. | Nothing. The installer backs it up, converts it and compares the number of documents. |
+| **MongoDB** on Kubernetes, standalone | The upgrade stops rather than delete the data. | Set `mongodb.architecture=standalone` to stay as you are, or follow [the conversion steps](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/deployment/helm/pipeshub-ai/README.md#standalone-mongodb-to-a-replica-set). |
+| **Neo4j, ArangoDB, Redis and Kafka** | Kept as they are. | Nothing |
+
+New installs made with the installer keep their documents and graph in PostgreSQL. **An upgrade does not move an existing install to PostgreSQL**, and nothing requires you to move.
+
+## After you upgrade
+
+### Check the License page
+
+Go to **Workspace settings → License**. If the install got a grace period, the page shows the date permission sync stays on until. On the same page you can get a key:
+
+- **Start 14-day trial** installs a free Business trial key, if this install has never had a key.
+- **Buy** buys Business by card through Stripe, monthly or yearly, and installs the key when you come back from paying.
+- **Get a free development key** installs a one-time, six-month key for development and testing, not for production. It is not renewed, and isn't offered again once an install has had one.
+
+Each one emails a code to confirm your address first. For an install that can't reach PipesHub's billing service, or for a key on your own contract terms, [contact us](/contact-us), and install the key file we send by pasting it or uploading it on the same page. See [Getting a key](/editions#getting-a-key).
+
+### Notices during the grace period
+
+- **Admins** see a banner with a countdown. Dismissing it hides it until the next reminder: at **14, 7, 3 and 1 days** before the end, it comes back.
+- **Admins are emailed** once at each of those points, if SMTP is set up.
+- **Each affected connector** shows a **Will be limited** badge, with the date.
+- **The server log** says at startup when the grace period ends.
+
+### If the grace period ends without a key
+
+Each affected connector is limited at the start of its next sync, or when PipesHub restarts. Admins then see a banner with the number of limited connectors, each connector shows a **Limited** badge, and other people see a note that some company sources are not in their results right now.
+
+The connectors keep syncing content. Records, links and settings are kept. Install a key at any time: PipesHub then runs a full sync of each limited connector, and its access comes back when that sync finishes. While it runs, admins and affected people see a **Restoring access** notice. See [Access comes back after a full sync](/editions#access-comes-back-after-a-full-sync).
+
+### Personal connectors over the limit
+
+Without a key, at most 5 people can connect the same source as a personal connector. If more already have, their connectors keep working, but nobody new can add one for that source until the count drops or a key is installed. Local folders, local repositories, and storage, database, web and RSS connectors are not counted.
+
+### Service agents
+
+Without a key, a service agent that searches as the person who made it may use only the connectors a missing key doesn't limit: storage, database, web and RSS connectors, plus, in the Enterprise edition, SMB in Active Directory mode, where the agent sees what its creator can open in the share. Such an agent with other company-wide connectors keeps running, but searches only the permitted connectors, and can't be saved with the others until a key is installed or the agent is bound to a service account. See [Agents](/editions#agents).
+
+### Later upgrades
+
+Admins are told in the app when a newer release is out. Where the installer could set up its helper, they can upgrade from there with one click. See [One-click upgrades](https://github.com/pipeshub-ai/pipeshub-ai/blob/v2.0.0/deployment/docker-compose/ADVANCED_DEPLOYMENT.md#one-click-upgrades-from-the-update-notice).
+
+## Going back to 1.x
+
+<Warning>
+  **You can't go back from 2.0 to 1.x without a backup from before the upgrade.** Everything added after that backup is lost when you go back.
+</Warning>
+
+2.0 converts the search data to a newer Qdrant, and that can't be undone. The older Qdrant in 1.x would open the converted data without an error and could return wrong results. That is why `rollback.sh` and the installers refuse to go back to 1.x.
+
+To go back on Docker Compose, put your backup in place of the upgraded data with the [commands to go back to 1.x](https://github.com/pipeshub-ai/pipeshub-ai/blob/main/deployment/docker-compose/ADVANCED_DEPLOYMENT.md#going-back-to-1x). Going back from one 2.x release to another works with `./rollback.sh` in the install folder. It changes the code, not the data.
+
+## Related
+
+- [Editions and license keys](/editions)
+- [2.0.0 release notes](https://github.com/pipeshub-ai/pipeshub-ai/releases/tag/v2.0.0)
+- [Backup and restore](/deployment/backup-restore)
+- [Environment variables](/deployment/environment-variables)

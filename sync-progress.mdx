@@ -1,0 +1,93 @@
+---
+title: "Sync progress"
+description: "See what a connector is doing now, how much is left to make searchable, and why a sync failed"
+icon: "arrows-rotate"
+---
+
+Every connector has a **Status** line that says what it is doing now: reading from the source, making what it read searchable, up to date, or failed, with the reason. The line updates on its own. You don't need to reload the page.
+
+## Where to see it
+
+- **Workspace → Connectors**: on each connector's card.
+- The connector's **Overview** tab: at the top, above **Records** and **Recent syncs**.
+- **All records**: above the file list when a connector is selected, for people who can open that connector under **Workspace → Connectors**. Other members see the file list without the line. In the sidebar, a pulsing dot marks a connector that is syncing.
+
+## What the status line says
+
+| The line reads | What it means |
+| --- | --- |
+| **Not synced yet** | The connector is on and has not finished a sync. |
+| **Waiting for a free sync slot** | Other syncs are running. This one starts when one of them ends. |
+| **Starting to read from…**, **Reading people and groups from…**, **Finding what to read in…** | A sync has started and is preparing. |
+| **Reading from… · 1,250 found · 40 new or changed** | The sync is reading content. The counts grow as it reads. Some connectors also show how far along they are, for example **Drives: 3 of 12**. |
+| **Finishing up: removing what… no longer has** | The sync is removing what was deleted at the source. |
+| **Paused: … asked us to slow down · resumes about 14:05** | The source limited how fast PipesHub may read. The sync carries on by itself. |
+| **No progress for 25 min. The source may be slow or unreachable.** | The sync is running, and nothing new has arrived for 20 minutes or more. |
+| **Making searchable · 320 left · about 5 min** | The sync has ended and its records are being indexed. See [Indexing status](/indexing-status). |
+| **320 waiting to be made searchable. None are being indexed right now.** | No record of this connector has been indexed lately. Indexing is shared by all connectors, so they may be waiting behind other work. |
+| **Up to date · synced 5 minutes ago** | The last sync ended and nothing is waiting to be indexed. Records that failed, or that are not indexed by setting or by nature (an unsupported file type, an empty file, manual indexing), are counted under **Records** on the **Overview** tab. |
+| **… · 12 couldn't be indexed** | Added to the line when some records failed. Open the **Overview** tab to see why and retry. |
+| **Last sync failed: …** | The last sync ended with an error. On the **Overview** tab, a box under the line says what to do. See [Why a sync failed](#why-a-sync-failed). |
+| **Last sync was stopped before it finished** | Someone stopped the sync. What it had read is kept. |
+| **Last sync was stopped. The one before it failed: …** | Someone stopped the sync, and the sync before it had ended with an error. The reason is the earlier sync's. |
+| **Last sync was skipped: the desktop app wasn't connected** | A local folder syncs through the desktop app, and the app was not connected when the sync was due. |
+| **Last sync finished, but didn't cover everything** | Part of the source could not be read. The next sync tries that part again. |
+| **Searchable · history starts with the next sync** | The connector was synced before PipesHub recorded sync history. Its records are searchable. |
+| **Off. Nothing syncs.** | The connector is turned off. |
+
+The time left is an estimate from how fast records were indexed in the last few minutes. It is not shown until enough records have finished to measure a speed, and it changes when other connectors start or finish indexing.
+
+## What the counts mean
+
+- **Found**: the files, pages, messages and other items the sync read. Folders are not counted, and neither is an item the sync could not read or process this time; the connector keeps the copy it already has. An item the source reports as deleted, or no longer shared with the connector, leaves the connector instead.
+- **New or changed**: items stored for the first time, or stored again because they changed at the source, for example a new version or a new name.
+- **Unchanged**: items the sync found to be the same as before. An item is also counted here when only its sharing changed.
+- **Removed**: items that left the connector in this sync, so its total no longer counts them. That covers an item deleted at the source, and an item still there that the connector stopped reading: a filter now leaves it out, the connector lost access to it, or it moved out of what the connector syncs. PipesHub deletes such an item, moves it to its trash, or, after a full sync that no longer finds it, only disconnects it from the connector and keeps the stored copy. Folders are not counted, and neither is an item that was already in the trash.
+- **Left out by filters**: items the connector's filters exclude.
+
+Each item is counted once per sync, however many people can see it. A very large sync, of more than about 500,000 items, cannot tell every repeated item apart, so its counts are not shown. The **Overview** tab then says: **This sync is too large to count every item exactly, so its counts are not shown.**
+
+A sync that reads only recent changes finds fewer items than the connector holds. For example, **80 found** on a connector with 1,140 records means the sync looked at the 80 items changed lately. Some connectors list everything and pass over what has not changed; outside a full sync, those items are not counted either.
+
+The counts of a running sync can be up to about 15 seconds behind. A sync that takes less time than that shows its counts when it ends.
+
+## The Overview tab
+
+Open a connector and select **Overview**.
+
+- **Records** shows four counts: **Searchable** (of all the connector's records), **Being indexed** (with the time left), **Couldn't be indexed**, and **Not indexed**. Select a count to list those records. **Show details** breaks the records down by type and lists why records are not indexed, for example **File type not supported** or **Empty**.
+- **Needs attention** appears when records could not be indexed or need an AI model that reads images. It lists them by reason and offers **Reindex failed**. **Sync now** is at the top of the tab.
+- **Recent syncs** lists the latest syncs: whether each was a full sync, what started it (by hand, on schedule, when the connector was turned on, or after a restart), when it ran, what it found and what it removed. A sync from before PipesHub counted removed items shows no removed count.
+
+## Why a sync failed
+
+A failed sync keeps its reason. The status line shows it, and on the **Overview** tab a box under the line adds what to do.
+
+| Reason | What to do |
+| --- | --- |
+| **The source rejected the sign-in** | Reconnect the account in the connector's settings. If it keeps failing, an admin of the source may need to approve the app or its permissions. |
+| **PipesHub can't access part of the source** | Give the connected account access to what the connector should read, then sync again. |
+| **The source limited how fast we can read** | Nothing to do now. The next sync carries on. If it keeps happening, sync less often. |
+| **Couldn't reach the source** | Check that the source is reachable from where PipesHub runs, then sync again. |
+| **The source had a problem on its side** | This is usually temporary. Sync again in a few minutes. |
+| **Something this connector reads no longer exists** | Check the connector's settings. A selected folder, site or project may have been removed or renamed. |
+| **The connector's settings need attention** | Open the connector's settings, check the address and options, then sync again. |
+| **Part of the source couldn't be read** | Everything else was synced. The next sync tries the missing part again. |
+| **PipesHub restarted during the sync** | The sync runs again on its own: on the next schedule, or right away if it was a full sync. |
+| **Something went wrong** | Sync again. If it keeps failing, check the connector's settings or ask your admin. |
+
+## When a new connector is ready
+
+A new connector is ready when a sync of it has succeeded and none of its records is waiting or being indexed. A sync that could not read part of the source also counts, once PipesHub has no repeat of it to run. A first sync that failed or was stopped does not: the connector stays **Still being set up** until a later sync succeeds.
+
+Ready does not mean every record is searchable. Records that failed, and records that are not indexed by setting or by nature, don't hold it back, so check **Couldn't be indexed** and **Not indexed** on the **Overview** tab.
+
+Until the connector is ready, chat shows **Still being set up**, with the connector's name, and says answers may not include everything from it yet.
+
+When the connector is ready, the note goes away within a few minutes, or when the page is reloaded. The person who set up the connector, and the person who last started its sync, get a notification: **… is ready**, with the number of items that are now searchable.
+
+## Related
+
+- [Indexing status](/indexing-status)
+- [Connectors](/connectors/overview)
+- [Supported file formats](/supported-file-formats)

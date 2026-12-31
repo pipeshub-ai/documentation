@@ -10,8 +10,8 @@ This page describes a self-hosted PipesHub started with the Docker Compose files
 
 | Store | What it holds |
 | --- | --- |
-| **MongoDB**<br/>Always runs | Users, organizations, password hashes, chat conversations, OAuth apps and tokens, notifications |
-| **Graph database**<br/>Neo4j (ArangoDB optional) | Records, folders and collections, and who has permission to see each record |
+| **Application database**<br/>PostgreSQL (MongoDB on older installs, `eval`, the offline bundle and Kubernetes) | Users, organizations, password hashes, chat conversations, OAuth apps and tokens, notifications |
+| **Graph**<br/>PostgreSQL (Neo4j or ArangoDB where the application database is MongoDB) | Records, folders and collections, and who has permission to see each record |
 | **Vector database**<br/>Qdrant | Embeddings of indexed content, used for search |
 | **Key-value store**<br/>Redis (etcd optional) | Settings, AI model API keys, connector credentials and signing secrets, encrypted as described below |
 | **Message broker**<br/>Redis Streams (Kafka optional) | Sync and indexing jobs in flight |
@@ -37,6 +37,8 @@ This page describes a self-hosted PipesHub started with the Docker Compose files
 Search, chat and agents only use records the signed-in user is allowed to see. PipesHub checks the user's permissions in the graph database before it returns results. If it can't check them, it shows no results and says why, instead of showing everything.
 
 For a connected app, PipesHub syncs each item's permissions from the source and matches them to PipesHub users by email address. Use the same email for a connector account as for PipesHub. See [Connectors](/connectors/overview).
+
+Copying permissions from sources needs a license key. Without one, a company-wide connector that reads permissions from its source is limited to the person who set it up, and access changes in the source are no longer copied. Storage, database, web and RSS connectors copy no permissions and stay open to everyone. One exception: in the Enterprise edition, the SMB connector in Active Directory mode keeps each file's Windows permissions, with or without a key, so neither the key requirement nor "open to everyone" applies to it. See [Editions and license keys](/editions).
 
 ## What leaves your deployment
 

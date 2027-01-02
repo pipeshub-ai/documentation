@@ -29,6 +29,10 @@ Use a custom source for a system PipesHub has no connector for, such as an in-ho
 <Steps>
   <Step title="Turn on custom sources">
     An admin opens **Workspace → Labs** and turns on **Custom sources**. The setup also needs an [embedding model](/ai-models/overview) and file storage. If one is missing, PipesHub refuses to create the source and says which.
+
+    <Frame>
+      <img src="/images/developer/custom-sources/labs-switch.png" alt="The Labs page with the Custom sources switch turned on, under Feature flags" />
+    </Frame>
   </Step>
   <Step title="Create the source">
     Open **Workspace → Connectors** and find **Custom sources**. Depending on your version, it is a card, where you select **Set up**, or a button at the top, where you select **New source** next. Give the source a name.
@@ -209,7 +213,7 @@ def push(path, name, entries, most):
                         saved.add(sent["id"])
                     elif error["code"] == "item_deleted":  # it was deleted here and is back
                         again.append({**sent, "restoreOf": error["details"]["deleteVersion"]})
-                    elif error["retryable"]:
+                    elif error["retryable"] or error["code"] == "has_children":  # what is under it goes first
                         again.append(sent)
                         pause = max(pause, error.get("retryAfterSeconds", 1))
                     else:
@@ -223,8 +227,6 @@ def push(path, name, entries, most):
         if not entries:
             break
         time.sleep(pause)
-    for entry in entries:
-        print(f"{entry['id']}: not saved yet")
     return saved
 
 
@@ -241,7 +243,7 @@ def main():
     if os.path.exists(STATE):
         with open(STATE, encoding="utf-8") as file:
             state = json.load(file)
-    sent = state["sent"]  # "item:doc-1" -> version, and a hash of what PipesHub has, or "gone"
+    sent = state["sent"]  # "item:doc-1" -> version, a hash of what PipesHub has, or "gone", and deleted or not
 
     def save():
         with open(STATE + ".new", "w", encoding="utf-8") as file:
@@ -264,22 +266,21 @@ def main():
     wanted = {f"{kind}:{entry['id']}": entry for kind in ("container", "item") for entry in data[kind + "s"]}
     hashes = {key: hashlib.sha256(json.dumps(entry, sort_keys=True).encode()).hexdigest() for key, entry in wanted.items()}
     gone = [key for key, known in sent.items() if key not in wanted and known["hash"] != "gone"]
-    if len(gone) > 10 and len(gone) * 5 > len(sent) and "--delete-many" not in sys.argv:
-        sys.exit(f"{len(gone)} entries are gone. If that is right, run this again with --delete-many.")
-    failed = 0
+    live = [key for key, known in sent.items() if not known["deleted"]]  # a restore doesn't change this mark
+    lost = [key for key in live if key not in wanted]
+    if len(lost) > 10 and len(lost) * 5 > len(live) and "--delete-many" not in sys.argv:
+        sys.exit(f"{len(lost)} entries are gone. If that is right, run this again with --delete-many.")
 
     def send(path, name, keys, most, make):
-        nonlocal failed
         for key in keys:
-            known = sent.setdefault(key, {"version": 0})
+            known = sent.setdefault(key, {"version": 0, "deleted": False})
             known.update(version=max(int(time.time() * 1000), known["version"] + 1), hash=None)
+            known["deleted"] = known["deleted"] and key not in wanted
         save()  # before sending: if the script is stopped now, the next run sends these again
         saved = push(path, name, [make(key, sent[key]["version"]) for key in keys], most)
         for key in keys:
             if key.split(":", 1)[1] in saved:
-                sent[key]["hash"] = hashes.get(key, "gone")
-            else:
-                failed += 1
+                sent[key].update(hash=hashes.get(key, "gone"), deleted=key not in wanted)
         save()
 
     def entry(key, version):
@@ -292,11 +293,18 @@ def main():
     def changed(kind):
         return [key for key in wanted if key.startswith(kind) and sent.get(key, {}).get("hash") != hashes[key]]
 
-    send("/delete", "deletes", [key for key in gone if key.startswith("item:")], 25, delete)
+    def undeleted(kind):  # the last sent goes first: a parent is mostly sent before what is under it
+        return [key for key in reversed(gone) if key.startswith(kind) and sent[key]["hash"] != "gone"]
+
+    send("/delete", "deletes", undeleted("item:"), 25, delete)
     send("/containers", "containers", changed("container:"), 1, entry)  # one by one: a folder before its subfolders
     send("/items", "items", changed("item:"), 25, entry)
-    send("/delete", "deletes", [key for key in reversed(gone) if key.startswith("container:")], 1, delete)
-    sys.exit(f"{failed} entries were not saved. The next run sends them again." if failed else 0)
+    send("/delete", "deletes", undeleted("item:"), 25, delete)  # again: what was under it may have moved away by now
+    send("/delete", "deletes", undeleted("container:"), 1, delete)
+    left = [key for key, known in sent.items() if known["hash"] is None]
+    for key in left:
+        print(f"{key}: not saved yet")
+    sys.exit(f"{len(left)} entries were not saved. The next run sends them again." if left else 0)
 
 
 if __name__ == "__main__":
@@ -869,6 +877,10 @@ These steps are for an admin, on the page of the source.
 ### People on hold
 
 An address is listed under **People on hold** when it was used before, or when its account was removed or suspended. Its access waits, in case the address has passed to another person.
+
+<Frame>
+  <img src="/images/developer/custom-sources/people-on-hold.png" alt="The People on hold list with one address that needs confirmation, and the Confirm button" />
+</Frame>
 
 1. Check who has the address now. It can take up to 15 minutes until a returned person is listed.
 2. Select **Confirm** only if that person should get access. It can't be undone.

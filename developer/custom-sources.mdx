@@ -213,7 +213,8 @@ def push(path, name, entries, most):
                         again.append(sent)
                         pause = max(pause, error.get("retryAfterSeconds", 1))
                     else:
-                        print(f"{sent['id']}: {error['code']}: {error['message']}")
+                        fields = "; ".join(f"{f['field']}: {f['message']}" for f in error.get("fieldErrors") or [])
+                        print(f"{sent['id']}: {error['code']}: {error['message']} {fields}")
                 batch, size = [], 0
             if entry is not None:
                 batch.append(entry)
@@ -379,8 +380,8 @@ curl -s "$INGEST/items" \
 
 Someone who isn't a reader of an item can't find or open it in PipesHub. In the [example above](#folders):
 
-- Maya reads the **Contracts** folder, so she reads `doc-1`. She doesn't read **Legal only**, because that folder inherits nothing.
-- Leo reads **Legal only** and `doc-1`. He doesn't read the rest of **Contracts**.
+- Maya reads the **Contracts** folder, and `doc-1` with it, but not **Legal only**, because that folder inherits nothing.
+- Leo reads **Legal only** and `doc-1`, but not the rest of **Contracts**.
 
 ### How access works
 

@@ -8,7 +8,7 @@ Use this page when a user asks you to get a system into PipesHub that has no [co
 
 ## Read first
 
-1. [Custom sources](/developer/custom-sources): the guide, with a request you can run for each call.
+1. [Custom sources](/developer/custom-sources): the guide, with a request you can run for each call and a [complete client in Python](/developer/custom-sources#a-complete-example-in-python). Start from that client and replace its `load()`.
 2. The [OpenAPI file](https://raw.githubusercontent.com/pipeshub-ai/pipeshub-ai/main/backend/nodejs/apps/src/modules/api-docs/pipeshub-openapi.yaml): paths under `/connectors/{connectorId}/ingest`, tag **Custom Source Push**. It is large, so search it instead of reading it whole. Every code with its action is under `x-ingest-codes`, limits are under `x-ingest-limits`, and file types are under `x-ingest-file-types`.
 3. `GET` on the push address: the `capabilities` and `limits` of the user's own installation. They win over this page. A capability that is missing counts as `false`.
 
@@ -18,8 +18,10 @@ The file on GitHub is the newest version. The user's instance serves the one it 
 
 These steps need an admin in the browser. Don't try to script them.
 
-1. Turn on **Custom sources** in **Workspace → Labs**, create the source under **Workspace → Connectors → Custom sources**, and select **Create credential**.
+1. Turn on **Custom sources** in **Workspace → Labs**, create the source under **Workspace → Connectors** at **Custom sources**, and select **Create credential**.
 2. Put the **Token address**, the **Address to send content to**, the **Client ID** and the **Client secret** in the environment or secret store of the client. Never ask for the secret in the chat, and never print or commit it.
+
+The admin can renew the credential. The old secret stops at once, so read it from the environment and never build it in.
 
 This credential is an OAuth `client_credentials` client with the scope `connector:ingest`. It can only push to its one source: it can't search. A personal access token isn't accepted here.
 
@@ -113,5 +115,7 @@ Send one item first, with the user's own address as a reader, and check it befor
 2. **Problems:** read `GET /problems` page by page, until `hasMore` is `false`. A page can be empty before that. Entries that were refused aren't in it.
 3. **The right people:** see [Readers](#readers).
 4. **Search:** the user searches for the title in PipesHub. It can take about half a minute after `COMPLETED`.
+
+Then go through [Before you go live](/developer/custom-sources#before-you-go-live) with the user.
 
 Tell the user how many entries were saved, refused and failed to index, with the codes. Don't say it is done while entries are still waiting to be sent.

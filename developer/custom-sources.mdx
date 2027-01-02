@@ -10,38 +10,45 @@ Use a custom source for a system PipesHub has no connector for, such as an in-ho
 
 - **You send two things.** An *item* is anything a person can open: a note, a page, a ticket, a file. A *container* is a folder, space or project that holds items and other containers.
 - **You decide who reads.** See [Readers](#readers).
-- **You decide when.** There is no schedule and no full sync. PipesHub changes only what you send.
+- **You decide when.** PipesHub changes only what you send. There is no schedule, and nothing is removed because you stopped sending it.
 
 <Note>
   Custom sources are in beta and off by default. They need PipesHub 2.1.0 or later, with PostgreSQL or Neo4j as the graph database. ArangoDB isn't supported yet. Files are kept in the storage you set up: S3, Azure Blob Storage or the local disk.
 </Note>
 
+| You are | Read |
+|---|---|
+| An admin | [Set up the source](#set-up-the-source), [People on hold](#people-on-hold), [Manage the source](#manage-the-source) |
+| A developer | The page from top to bottom, or start with the [Python example](#a-complete-example-in-python) |
+| A coding agent | [Custom sources for coding agents](/for-agents-custom-sources) |
+
 ---
 
-<Tip>
-  Building the client with a coding agent? Give it [Custom sources for coding agents](/for-agents-custom-sources).
-</Tip>
-
-## Before you start
+## Set up the source
 
 <Steps>
   <Step title="Turn on custom sources">
-    An admin opens **Workspace → Labs** and turns on **Custom sources**. Until then, creating a source fails with `Connector type 'Custom Source' not found in registry`.
+    An admin opens **Workspace → Labs** and turns on **Custom sources**. The setup also needs an [embedding model](/ai-models/overview) and file storage. If one is missing, PipesHub refuses to create the source and says which.
   </Step>
   <Step title="Create the source">
-    An admin opens **Workspace → Connectors**, selects **Custom sources**, then **New source**, and gives it a name. The source takes content at once. There is no connection to test.
+    Open **Workspace → Connectors** and find **Custom sources**. Depending on your version, it is a card, where you select **Set up**, or a button at the top, where you select **New source** next. Give the source a name.
 
-    An embedding model and file storage must be set up first. Otherwise PipesHub refuses to create the source and says what is missing. See [AI models](/ai-models/overview).
+    <Frame>
+      <img src="/images/developer/custom-sources/connectors-card.png" alt="The Custom sources card on the Connectors page, between two other connectors" />
+    </Frame>
+
+    The source takes content at once. There is no connection to test.
   </Step>
   <Step title="Create the credential">
-    On the page of the source, select **Create credential**. Copy the **Client ID** and the **Client secret**. The secret is shown once.
-  </Step>
-  <Step title="Copy the two addresses">
-    The same page shows the **Token address** and the **Address to send content to**. It also has **Example requests** with both filled in.
+    On the page of the source, select **Create credential**. Copy the **Client ID**, the **Client secret**, the **Token address** and the **Address to send content to**, and give them to the developer over a safe channel. The secret is shown only this once.
+
+    <Frame>
+      <img src="/images/developer/custom-sources/client-secret.png" alt="The dialog that shows the client secret once, with the two addresses and example requests" />
+    </Frame>
   </Step>
 </Steps>
 
-Set these in your terminal. The examples on this page use them, and [`jq`](https://jqlang.org) to read answers.
+The developer sets these in a terminal. The examples on this page use them, and [`jq`](https://jqlang.org) to read answers.
 
 ```bash
 export TOKEN_URL="<Token address>"
@@ -51,7 +58,7 @@ export CLIENT_SECRET="<Client secret>"
 ```
 
 <Warning>
-  Keep the client secret on your server. Whoever has it can change and delete everything in this source.
+  Keep the client secret on your server, never in code or a browser. Whoever has it can change and delete everything in this source.
 </Warning>
 
 ---
@@ -67,7 +74,7 @@ export CLIENT_SECRET="<Client secret>"
       --data-urlencode "client_secret=$CLIENT_SECRET" | jq -r .access_token)
     ```
 
-    A token works for one hour, for this source only. When a request answers `401`, get a new token. A personal access token or a signed-in user's token isn't accepted here.
+    A token works for one hour, for this source only. Use it again until a request answers `401`, then get a new one. If that fails too, stop: see [Troubleshooting](#troubleshooting). A personal access token isn't accepted here.
   </Step>
   <Step title="Check the source">
     ```bash
@@ -77,7 +84,7 @@ export CLIENT_SECRET="<Client secret>"
     The answer has the `state` of the source, how many records it holds, the `limits` in force, and under `capabilities` what your PipesHub offers. Check `capabilities` before you use an optional feature. One that is left out counts as `false`.
   </Step>
   <Step title="Send a note">
-    Replace the address with the one you use to sign in to PipesHub.
+    Replace `you@example.com` with the address you use to sign in to PipesHub.
 
     ```bash
     curl -s "$INGEST/items" \
@@ -115,6 +122,188 @@ export CLIENT_SECRET="<Client secret>"
 | `warnings` | The entry was saved, and there is something to know. |
 
 The answer also has `resendNeeded`: how many stored entries you should send again. It is normally `0`. See [Readers](#readers).
+
+---
+
+## A complete example in Python
+
+This script keeps a source equal to your own system. It sends what is new or changed, deletes what is gone, brings back what returns, and repeats what wasn't saved. It needs Python 3.10 or later and the four variables from above. Replace `load()` with your system, then run it on a schedule.
+
+<Accordion title="sync.py" icon="python">
+```python sync.py
+"""Keeps a custom source equal to your own system. Run it on a schedule, one copy at a time."""
+import hashlib, json, os, sys, time, urllib.error, urllib.parse, urllib.request
+
+STATE = "sync-state.json"  # what was sent. Keep it: without it, the script can't know what to delete.
+LATER = (408, 429, 500, 502, 503, 504)
+
+
+def load():
+    """Replace this with your system. Return everything it has, each folder before what is in it.
+    Raise an error if a part can't be read: whatever is missing here is deleted in PipesHub."""
+    return {
+        "containers": [{
+            "id": "contracts", "kind": "folder", "name": "Contracts", "parent": None,
+            "access": {"inheritFrom": "none", "grants": [{"type": "user", "email": "maya@example.com"}]},
+        }],
+        "items": [{
+            "id": "doc-1", "title": "Supplier contract", "container": "contracts", "parent": None,
+            "url": "https://crm.example.com/entries/doc-1",
+            "content": {"mimeType": "text/markdown", "text": "# Terms\nThe contract runs until March."},
+            "access": {"inheritFrom": "container", "combine": "any",
+                       "grants": [{"type": "user", "email": "leo@example.com"}]},
+        }],
+    }
+
+
+def fetch(request):
+    """One request, sent again while the answer is missing or says later."""
+    for pause in (1, 2, 4, 8, 16, 32, 0):
+        try:
+            with urllib.request.urlopen(request, timeout=60) as answer:
+                return json.load(answer)
+        except urllib.error.HTTPError as error:
+            if error.code not in LATER or not pause:
+                raise
+            after = error.headers.get("Retry-After") or ""
+            pause = int(after) if after.isdigit() else pause
+        except OSError:
+            if not pause:
+                raise
+        time.sleep(pause)
+
+
+token = None
+
+
+def call(method, path, body=None):
+    global token
+    for last in (False, True):
+        try:
+            if token is None:
+                form = {"grant_type": "client_credentials", "scope": "connector:ingest",
+                        "client_id": os.environ["CLIENT_ID"], "client_secret": os.environ["CLIENT_SECRET"]}
+                address, data = os.environ["TOKEN_URL"], urllib.parse.urlencode(form).encode()
+                token = fetch(urllib.request.Request(address, data))["access_token"]
+            data = None if body is None else json.dumps(body).encode()
+            headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+            return fetch(urllib.request.Request(os.environ["INGEST"] + path, data, headers, method=method))
+        except urllib.error.HTTPError as error:
+            if error.code != 401 or last:
+                sys.exit(f"{error.url}: {error.code} {error.read().decode(errors='replace')}")
+            token = None  # it lasts one hour
+
+
+def push(path, name, entries, most):
+    """Sends the entries and returns the ids that were saved."""
+    saved = set()
+    for _ in range(6):
+        again, pause, batch, size = [], 0, [], 0
+        for entry in [*entries, None]:
+            length = len(json.dumps(entry))
+            # 300 KB keeps a request below every limit: its size, and 10,000 readers.
+            if batch and (entry is None or len(batch) == most or size + length > 300_000):
+                for result in call("POST", path, {name: batch})["results"]:
+                    sent, error = batch[result["index"]], result.get("error")
+                    if error is None:
+                        saved.add(sent["id"])
+                    elif error["code"] == "item_deleted":  # it was deleted here and is back
+                        again.append({**sent, "restoreOf": error["details"]["deleteVersion"]})
+                    elif error["retryable"]:
+                        again.append(sent)
+                        pause = max(pause, error.get("retryAfterSeconds", 1))
+                    else:
+                        print(f"{sent['id']}: {error['code']}: {error['message']}")
+                batch, size = [], 0
+            if entry is not None:
+                batch.append(entry)
+                size += length
+        entries = again
+        if not entries:
+            break
+        time.sleep(pause)
+    for entry in entries:
+        print(f"{entry['id']}: not saved yet")
+    return saved
+
+
+def problems():
+    page = call("GET", "/problems?limit=100")
+    yield from page["problems"]
+    while page["hasMore"]:
+        page = call("GET", "/problems?limit=100&cursor=" + urllib.parse.quote(page["nextCursor"], safe=""))
+        yield from page["problems"]
+
+
+def main():
+    state = {"restoreId": None, "sent": {}}
+    if os.path.exists(STATE):
+        with open(STATE, encoding="utf-8") as file:
+            state = json.load(file)
+    sent = state["sent"]  # "item:doc-1" -> version, and a hash of what PipesHub has, or "gone"
+
+    def save():
+        with open(STATE + ".new", "w", encoding="utf-8") as file:
+            json.dump(state, file)
+        os.replace(STATE + ".new", STATE)
+
+    restore = call("GET", "").get("restoreId")
+    if restore != state["restoreId"]:  # PipesHub was restored from a backup: send everything again
+        for known in sent.values():
+            known["hash"] = None
+        state["restoreId"] = restore
+    for problem in problems():
+        key = f"{problem['entity']}:{problem['id']}"
+        if problem["code"] == "resend_needed" and key in sent:
+            sent[key]["hash"] = None
+        else:
+            print(f"{problem['id']}: {problem['code']}: {problem['message']}")
+
+    data = load()
+    wanted = {f"{kind}:{entry['id']}": entry for kind in ("container", "item") for entry in data[kind + "s"]}
+    hashes = {key: hashlib.sha256(json.dumps(entry, sort_keys=True).encode()).hexdigest() for key, entry in wanted.items()}
+    gone = [key for key, known in sent.items() if key not in wanted and known["hash"] != "gone"]
+    if len(gone) > 10 and len(gone) * 5 > len(sent) and "--delete-many" not in sys.argv:
+        sys.exit(f"{len(gone)} entries are gone. If that is right, run this again with --delete-many.")
+    failed = 0
+
+    def send(path, name, keys, most, make):
+        nonlocal failed
+        for key in keys:
+            known = sent.setdefault(key, {"version": 0})
+            known.update(version=max(int(time.time() * 1000), known["version"] + 1), hash=None)
+        save()  # before sending: if the script is stopped now, the next run sends these again
+        saved = push(path, name, [make(key, sent[key]["version"]) for key in keys], most)
+        for key in keys:
+            if key.split(":", 1)[1] in saved:
+                sent[key]["hash"] = hashes.get(key, "gone")
+            else:
+                failed += 1
+        save()
+
+    def entry(key, version):
+        return {**wanted[key], "version": version, "access": {**wanted[key]["access"], "version": version}}
+
+    def delete(key, version):
+        kind, ident = key.split(":", 1)
+        return {"entity": kind, "id": ident, "version": version}
+
+    def changed(kind):
+        return [key for key in wanted if key.startswith(kind) and sent.get(key, {}).get("hash") != hashes[key]]
+
+    send("/delete", "deletes", [key for key in gone if key.startswith("item:")], 25, delete)
+    send("/containers", "containers", changed("container:"), 1, entry)  # one by one: a folder before its subfolders
+    send("/items", "items", changed("item:"), 25, entry)
+    send("/delete", "deletes", [key for key in reversed(gone) if key.startswith("container:")], 1, delete)
+    sys.exit(f"{failed} entries were not saved. The next run sends them again." if failed else 0)
+
+
+if __name__ == "__main__":
+    main()
+```
+</Accordion>
+
+It sends text. For files, add the calls under [Files](#files) before the item is sent. It reads your whole system each time. If yours can tell you what changed, send only that.
 
 ---
 
@@ -181,8 +370,7 @@ curl -s "$INGEST/items" \
   }' | jq
 ```
 
-`kind` is a word of your own, such as `folder`, `space` or `ticket`. It can't change later.
-
+- `kind` is a word of your own, such as `folder`, `space` or `ticket`. It can't change later.
 - An item can sit under another item: send its id as `parent`. Both must be in the same container. If the parent isn't there yet, you get the warning `parent_not_defined`, and the link forms when the parent arrives.
 
 ---
@@ -280,31 +468,8 @@ curl -s "$INGEST/groups" \
 You can name people who haven't joined PipesHub yet.
 
 - **New address:** the answer has the warning `email_pending`. The person gets access after they join and PipesHub has checked the account. You don't need to send anything again. The warning also appears for a short time while access is being opened, and it doesn't tell you whether the address exists.
-- **Address used before, or a removed or suspended account:** access waits until an admin selects **Confirm** under **People on hold** on the page of the source. This protects you when an address passes to another person. It can take up to 15 minutes until a returned person appears under **People on hold**.
-- **After a confirmation:** entries sent earlier aren't handed over. When `resendNeeded` in an answer is above `0`, `GET /problems` lists those entries as `resend_needed`. Send them again with their whole `access`. The version can stay the same. The entries can take a moment to be listed. If you sent one right after the confirmation, check `resendNeeded` again and send the entry again if it is listed. Right after a confirmation, `0` isn't final: check again a little later, and on every regular run.
-- **For admins:** by default, PipesHub doesn't erase removed accounts. It only logs which ones it would erase, 30 days after their removal. The platform setting is `dataRetention.tasks.userPurge.dryRun`, `true` by default. A removed person's address waits for confirmation in both cases.
-
-### Take access away while the source is paused
-
-A [paused source](#manage-the-source) accepts only what takes access away: deletes, `remove` in `/access/changes`, and a whole list of readers or members that only got shorter. The request answers `200`, and each entry that adds or changes anything is refused with `source_paused`. Nothing of that entry is saved.
-
-- Take people off with `remove` alone in `/access/changes`. Set `baseVersion` to the current access version, which `POST /status` returns as `accessVersion`, and `version` higher than everything you are holding back.
-- After the source is resumed, send each entry you held back **as it is then**, without the people you removed and with a higher version. Never send an old list under a new number: it can give a removed person access again.
-- PipesHub 2.1.0 refuses every push to a paused source as a whole, with `409` and `source_paused`, removals too. Keep the removals and send them first after it is resumed.
-
-### Codes about readers
-
-| Code | What to do |
-|---|---|
-| `access_required` | Send `access` too. The entry is new, or it moves. |
-| `stale_access_version` | Nothing, if the newer readers are right. Otherwise send `access` with a higher `access.version`. |
-| `access_conflict` | Send the readers with `/items/access`, or send the whole entry with its current place. |
-| `base_version_mismatch` | Send the whole list of readers instead of a change. |
-| `nothing_to_remove` | One of the people to remove isn't on the entry, so nothing changed. Check the list and send it again. |
-| `too_many_grants` | An item or a group holds at most 1,000, and nothing was saved. Send removals on their own. Put a long list on a container and let the items inherit it. |
-| `access_applying` | Wait, then send the entry again. |
-| `groups_not_supported`, `org_grants_not_supported` | Name people one by one. |
-| `group_id_retired` | Send the group under a new id, and send the access that named it again with that id. |
+- **Address used before, or a removed or suspended account:** access waits until an admin confirms it. See [People on hold](#people-on-hold).
+- **After a confirmation,** `resendNeeded` in an answer is above `0`, and `GET /problems` lists entries as `resend_needed`. Entries sent earlier aren't handed over: send them again with their whole `access`. The version can stay the same. Right after a confirmation `0` isn't final, so check on every regular run.
 
 ---
 
@@ -409,7 +574,7 @@ Other types are refused everywhere. That includes `doc`, `xls`, `ppt`, `pptx`, `
 Declare the attributes your system has, then send their values with your items. PipesHub checks each value against its type, stores it, and returns it from `POST /status`.
 
 <Note>
-  Attributes aren't shown to people yet, and search, chat and filters don't use them. Put what people need to find in the title or the text.
+  People don't see attributes yet, and search, chat and filters don't use them. Put what people need to find in the title or the text.
 </Note>
 
 ```bash
@@ -540,7 +705,11 @@ While `hasMore` is `true`, ask again with `cursor` set to `nextCursor`.
 | `resend_needed` | Send the entry again with its whole `access`, at the version it has. |
 | `unresolved`, or another code | Part of its access is missing. Correct what the code names, then send the entry again with its whole `access`. |
 
-Admins see the counts and the same problems on the page of the source.
+Admins see the counts and the same problems on the page of the source:
+
+<Frame>
+  <img src="/images/developer/custom-sources/source-page.png" alt="The page of a source, with its status, credential, example requests and problems" />
+</Frame>
 
 ### Index an item again
 
@@ -600,7 +769,7 @@ When a whole request fails, the reason is in `error.reasonCode`.
 | `403` `wrong_credential` | Use the credential of this source. |
 | `404` `not_found` | Check the address, and that the credential belongs to this source and is still the current one. |
 | `404` `not_offered` | Don't call this route. Check `capabilities`. |
-| `409` `source_paused` | An admin paused the source. It takes no uploads and no schema: send them after it is resumed. See [Pause](#manage-the-source). |
+| `409` `source_paused` | Keep the request until the source is resumed. See [the paused source](#take-access-away-while-the-source-is-paused). |
 | `409` `source_deleting` | Stop. The source is being removed. |
 | `409` `not_supported_yet` | Don't repeat it. Nothing changed. |
 | `413` `body_too_large` | Send fewer entries at once. |
@@ -611,40 +780,121 @@ When one entry fails, look at `error.retryable`:
 - **`true`:** wait `error.retryAfterSeconds`, then send only that entry again. The codes are `not_processed`, `access_applying`, `entity_deleting` and `too_many_uploads`.
 - **`false`:** sending it again changes nothing. Do what the code asks.
 
-| Code | What to do |
+| Code: the entry | What to do |
 |---|---|
 | `invalid_entry` | Correct the field named in `error.fieldErrors`. |
-| `source_paused` | Keep the entry. After the source is resumed, send it as it is then. See [Pause](#manage-the-source). |
 | `duplicate_id` | Send each id once in a request. |
-| `stale_version` | On an update, nothing: a newer version is stored. On a delete, send it again with a higher version. |
+| `source_paused` | Keep the entry. After the source is resumed, send it as it is then. |
+| `stale_version` | On an update, nothing: a newer version is stored. **On a delete, the entry is still there:** send the delete again with a higher version. |
 | `version_conflict` | Send the entry with a higher version. |
 | `version_out_of_range` | Send a version that isn't in the future, in the same unit as before. |
+| `item_deleted` | Leave it deleted, or [restore it](#delete-and-restore) with `restoreOf`. |
+| `restore_incomplete` | Send `content` and `access` too. For a container, `name` and `access`. |
 | `container_not_found` | Send the container first. |
-| `item_deleted` | Leave it deleted, or restore it with `restoreOf`. |
 | `has_children` | Delete what is under it first, or send `cascade`. |
-| `type_not_allowed`, `file_too_large` | Send another type or a smaller file, or send the item with `"content": { "none": "no_text" }`. |
-| `text_too_large` | Send the text as a [file](#files). |
+| `kind_conflict` | Keep the `kind` it has. |
+| `parent_in_other_container`, `parent_cycle`, `too_deep` | Choose another parent: in the same container, not below the entry itself, and at most 20 levels deep. |
+| `not_supported_yet` | Don't repeat it. Nothing changed. |
+
+| Code: content | What to do |
+|---|---|
 | `content_missing` | Send `content` with a new item. |
+| `text_too_large` | Send the text as a [file](#files). |
+| `type_not_allowed`, `file_too_large` | Send another type or a smaller file, or send the item with `"content": { "none": "no_text" }`. |
 | `content_ref_invalid`, `upload_not_found`, `size_mismatch` | Ask for a new upload link. |
 | `not_uploaded` | Send the bytes to the link, then finish the upload again. |
 | `attribute_invalid` | Make the value fit its declared type. |
-| `not_supported_yet` | Don't repeat it. Nothing changed. |
 
-For codes about access, see [Readers](#codes-about-readers). The [OpenAPI file](https://github.com/pipeshub-ai/pipeshub-ai/blob/main/backend/nodejs/apps/src/modules/api-docs/pipeshub-openapi.yaml) has the full list.
+| Code: readers | What to do |
+|---|---|
+| `access_required` | Send `access` too. The entry is new, or it moves. |
+| `stale_access_version` | Nothing, if the newer readers are right. Otherwise send `access` with a higher `access.version`. |
+| `access_conflict` | Send the readers with `/items/access`, or send the whole entry with its current place. |
+| `base_version_mismatch` | Send the whole list of readers instead of a change. |
+| `nothing_to_remove` | One of the people to remove isn't on the entry, so nothing changed. Check the list and send it again. |
+| `too_many_grants` | An item or a group holds at most 1,000, and nothing was saved. Send removals on their own. Put a long list on a container and let the items inherit it. |
+| `groups_not_supported`, `org_grants_not_supported` | Name people one by one. |
+| `group_id_retired` | Send the group under a new id, and send the access that named it again with that id. |
+
+The [OpenAPI file](https://github.com/pipeshub-ai/pipeshub-ai/blob/main/backend/nodejs/apps/src/modules/api-docs/pipeshub-openapi.yaml) has the full list.
+
+---
+
+## Troubleshooting
+
+| What you see | What to check |
+|---|---|
+| **Custom sources** isn't on the Connectors page, or creating one fails with `Connector type 'Custom Source' not found in registry` | Custom sources are off in **Workspace → Labs**. |
+| Labs says `Custom sources are not supported on ArangoDB yet.` | The install uses ArangoDB. See [Move from ArangoDB to PostgreSQL](/deployment/move-arangodb-to-postgresql). |
+| The token address refuses the credential | The client ID or the secret is wrong, or an admin has renewed or revoked it. |
+| A push answers `401` with a new token | The credential was replaced, or custom sources were turned off in Labs. Ask an admin. |
+| `200`, but nothing was saved | Read `results`. Each entry has its own `error`. |
+| The item was saved, but search doesn't find it | Ask `POST /status`. Until `indexing` is `COMPLETED`, search can't find it. Then it can take half a minute more. |
+| It is indexed, but one person can't find it | Is the address in `grants` the one the person signs in with? Did the answer say `email_pending`? Is the person under [People on hold](#people-on-hold)? |
+| Someone can still read an item after you removed them | The removal came back with an `error`, or the person reads it through its folder or a group. |
+| Every update answers `stale_version` | You changed from milliseconds to a counter, or your clock went back. Send versions above the stored one, which is `version` in `POST /status`. |
+| Many entries come back with `not_processed` | Too many requests at once. Use one connection and 25 to 50 items in a request. |
+
+An admin can also ask why a person can or can't read an item: see [Check who can read an item](/for-agents-custom-sources#readers).
+
+---
+
+## Before you go live
+
+- The secret is in a secret store, and the program can take a new one without a code change.
+- Ids come from your system and never change. Versions rise with every change and are all of one kind.
+- The program reads every entry in `results` and keeps what wasn't saved for the next run.
+- Refused deletes and removals are sent again first, and somebody is told if they keep failing.
+- Deletes are found and sent. PipesHub doesn't look for what you no longer send.
+- You checked one item with a person who should read it and one who shouldn't.
+- You took a person off an item, and they could no longer find it.
+- `GET /problems` and `resendNeeded` are read on every run.
+- The first full load ran with one connection, and the indexing queue on the page of the source is going down.
+- An admin knows how to renew the credential, pause the source and confirm [People on hold](#people-on-hold).
 
 ---
 
 ## Manage the source
 
-**Lost or leaked secret.** An admin selects **Renew** on the page of the source. The old credential and its tokens stop working at once. The content you sent stays. **Revoke** stops the credential without making a new one.
+These steps are for an admin, on the page of the source.
 
-**Pause.** A paused source accepts only deletes and what takes access away. Each entry that would add or change something is refused with `source_paused`, in an answer with status `200`. Uploads and `PUT /schema` are refused as a whole, with `409`. What you sent before stays readable. See [Take access away while the source is paused](#take-access-away-while-the-source-is-paused).
+| To do this | Select | What happens |
+|---|---|---|
+| Replace a lost or leaked secret | **Renew** | The old secret and its tokens stop at once. There is no time in which both work, so have the developer ready to enter the new one. |
+| Stop the program for good | **Revoke** | The credential stops at once. What was sent stays. |
+| Stop new content for a while | **Pause** | What was sent stays readable. See [Take access away while the source is paused](#take-access-away-while-the-source-is-paused). |
+| Delete everything | **Remove source** | Deletes the source and all it holds. It can't be undone. |
 
-**Remove source.** This deletes the source and everything in it. It can't be undone.
+### People on hold
 
-**Turning off Custom sources in Labs.** Pushes answer `401`, even with a new token, removals included. What was sent stays readable. To stop that, remove the source, or turn custom sources on again and take the access away.
+An address is listed under **People on hold** when it was used before, or when its account was removed or suspended. Its access waits, in case the address has passed to another person.
 
-**After a restore from backup.** The source is closed to its readers and its credential stops working. Create a new credential, send every entry again in full and repeat your deletes. Name `container` and `parent` in each item, and `parent` in each container, with `null` where there is none. Then the person who runs the server reopens the source.
+1. Check who has the address now. It can take up to 15 minutes until a returned person is listed.
+2. Select **Confirm** only if that person should get access. It can't be undone.
+3. Nothing sent earlier is handed over. The program is asked to send those entries again, and the person gets access when it has.
+
+By default, PipesHub doesn't erase removed accounts. It only logs which ones it would erase, 30 days after their removal. The platform setting is `dataRetention.tasks.userPurge.dryRun`.
+
+### Take access away while the source is paused
+
+A paused source accepts only what takes access away: deletes, `remove` in `/access/changes`, and a whole list of readers or members that only got shorter. The request answers `200`, and each entry that adds or changes anything is refused with `source_paused`. Nothing of that entry is saved. Uploads and `PUT /schema` are refused as a whole, with `409`.
+
+- Take people off with `remove` alone in `/access/changes`. Set `baseVersion` to the current access version, which `POST /status` returns as `accessVersion`, and `version` higher than everything you are holding back.
+- After the source is resumed, send each entry you held back **as it is then**, without the people you removed and with a higher version. Never send an old list under a new number: it can give a removed person access again.
+- **Some versions, such as 2.1.0, refuse every push to a paused source** as a whole, with `409` and `source_paused`, removals too. Keep the removals and send them first after the source is resumed.
+
+### Turn off custom sources in Labs
+
+Pushes answer `401`, even with a new token, removals included. What was sent stays readable. To stop that, remove the source, or turn custom sources on again and take the access away.
+
+### After a restore from backup
+
+The source is closed to its readers and its credential stops working.
+
+1. The person who runs the server follows [After a restore from a backup](https://github.com/pipeshub-ai/pipeshub-ai/blob/main/docs/custom-source-operations.md#after-a-restore-from-a-backup).
+2. An admin creates a new credential.
+3. The program sends every entry again in full and repeats its deletes. Each item names `container` and `parent`, and each container names `parent`, with `null` where there is none.
+4. The person who runs the server reopens the source.
 
 ---
 
@@ -653,8 +903,9 @@ For codes about access, see [Readers](#codes-about-readers). The [OpenAPI file](
 - Groups as readers (`groups_not_supported`), unless `capabilities.groups` is `true`.
 - Access for everyone in your organization (`org_grants_not_supported`), unless `capabilities.orgGrants` is `true`.
 - A full sync that removes what you no longer send. Delete entries yourself.
+- A list of everything a source holds. `POST /status` answers for ids you name, so keep your own list.
 - `combine: all`, unless `capabilities.combineAll` is `true`.
-- Showing attributes, or searching and filtering by them.
+- Showing your own attributes to people, or searching and filtering by them.
 - ArangoDB as the graph database.
 - The file types listed under [Files](#files) as refused.
 - Moving or deleting a very large folder in one step (`not_supported_yet`). Move or delete it in parts.

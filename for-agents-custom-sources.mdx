@@ -1,0 +1,122 @@
+---
+title: "Custom sources for coding agents"
+description: "How a coding agent writes a client that pushes an in-house system's content to PipesHub: order of calls, checklist, errors to handle, and how to check the result."
+icon: "plug"
+---
+
+Use this page when a user asks you to get a system into PipesHub that has no [connector](/connectors/overview). You write a client that **pushes** items to a custom source over HTTP. To search or chat from an agent, use [MCP](/for-agents) instead.
+
+## Read first
+
+1. [Custom sources](/developer/custom-sources): the guide, with a request you can run for each call and a [complete client in Python](/developer/custom-sources#a-complete-example-in-python). Start from that client and replace its `load()`.
+2. The [OpenAPI file](https://raw.githubusercontent.com/pipeshub-ai/pipeshub-ai/main/backend/nodejs/apps/src/modules/api-docs/pipeshub-openapi.yaml): paths under `/connectors/{connectorId}/ingest`, tag **Custom Source Push**. It is large, so search it instead of reading it whole. Every code with its action is under `x-ingest-codes`, limits are under `x-ingest-limits`, and file types are under `x-ingest-file-types`.
+3. `GET` on the push address: the `capabilities` and `limits` of the user's own installation. They win over this page. A capability that is missing counts as `false`.
+
+The file on GitHub is the newest version. The user's instance serves the one it runs at `/api/v1/docs`.
+
+## What the user does
+
+These steps need an admin in the browser. Don't try to script them.
+
+1. Turn on **Custom sources** in **Workspace → Labs**, create the source under **Workspace → Connectors** at **Custom sources**, and select **Create credential**.
+2. Put the **Token address**, the **Address to send content to**, the **Client ID** and the **Client secret** in the environment or secret store of the client. Never ask for the secret in the chat, and never print or commit it.
+
+The admin can renew the credential. The old secret stops at once, so read it from the environment and never build it in.
+
+This credential is an OAuth `client_credentials` client with the scope `connector:ingest`. It can only push to its one source: it can't search. A personal access token isn't accepted here.
+
+## Order of calls
+
+| Step | Call | Notes |
+| --- | --- | --- |
+| 1 | `POST` token address | Valid for one hour. Keep the token and reuse it. |
+| 2 | `GET /ingest` | Read `capabilities` and `limits`. If `state` is `paused`, send only deletes and removals. |
+| 3 | `PUT /schema` | Only for attributes of your own. Keep the `schemaVersion` it returns. |
+| 4 | `POST /groups` | Enterprise edition only: where `capabilities.groups` is `true`. |
+| 5 | `POST /containers` | A folder before the folders and items in it. |
+| 6 | `POST /uploads`, `PUT` the bytes to `url`, `POST /uploads/complete` | Only for files, and where `capabilities.uploads` is `true`. Don't send the token to `url`. |
+| 7 | `POST /items` | 25 to 50 in a request, one request at a time. |
+| 8 | `POST /status`, `GET /problems` | See [Check the result](#check-the-result). |
+
+Later runs send only what changed: `/items` and `/containers` for content, `/items/access` and `/access/changes` for readers, and `/delete` for what is gone. Nothing is removed because you stopped sending it.
+
+## Checklist
+
+- **Ids:** use the stable id of the source system. Never build one from a title or a path that can change.
+- **Versions:** send a higher `version` with every change. Use one kind of number for the whole source, deletes included: the time of the change in milliseconds, or a counter. `access.version` counts separately.
+- **Readers:** every new entry needs `access`. See [Readers](#readers).
+- **Results:** `200` doesn't mean saved. Read every entry in `results`, and store which entries still have to be sent.
+- **Retries:** the same request can be sent again after a lost answer. Send single entries again only when `error.retryable` is `true`. Never have two requests for the same entry under way at once.
+- **Removals first:** keep refused deletes and access removals in a queue that survives a restart, and send them before new content.
+- **Deletes:** keep a list of the ids you sent, compare it with the source system, and delete what is gone. A deleted id is remembered for 90 days. To bring it back, use `restoreOf`.
+- **Paused source:** each entry that adds or changes something is refused with `source_paused`. Keep it, and after the source is resumed send the entry **as it is then**, not the old request. Handle both forms: `200` with the code in an entry, and `409` for the whole request. See [Take access away while the source is paused](/developer/custom-sources#take-access-away-while-the-source-is-paused).
+- **Left out isn't `null`:** a field you leave out keeps its stored value, and `null` empties it. A field PipesHub doesn't know is refused.
+- **New values:** ignore fields and codes in an answer that you don't know.
+
+## Errors to handle
+
+For a whole request, decide by the status and `error.reasonCode`.
+
+| Answer | Do this |
+| --- | --- |
+| No answer, `408`, `429`, `500`, `502`, `503`, `504` | Wait for `Retry-After`, or longer after each try. Send the same request again. |
+| `401` | Get a new token once. If that fails too, stop and tell the user to ask an admin. |
+| `402` | Stop and tell the user. Keep what was refused, and send removals first later. |
+| `409` `source_paused` | Keep the work and check `state` from time to time. |
+| `409` `source_deleting` | Stop for good. |
+| `413` `body_too_large` | Send fewer entries in a request. |
+| Any other `4xx` | A fault in the client or its setup. Don't send it again unchanged. |
+
+For one entry, look at `error.retryable`, then `error.code`. These need code of their own:
+
+| Code | Do this |
+| --- | --- |
+| `not_processed`, `access_applying`, `entity_deleting`, `too_many_uploads` | Wait `error.retryAfterSeconds`, then send that entry again. |
+| `stale_version` | On an update, drop it: a newer version is stored. **On a delete, the entry is still there:** send the delete again with a higher version. |
+| `version_conflict` | Send the entry with a higher version. |
+| `container_not_found` | Send the container, then the entry again. |
+| `has_children` | Delete or move what is under it first, then send the delete again. |
+| `item_deleted` | Leave it deleted, unless the source system has it again. Then restore it. |
+| `content_ref_invalid`, `upload_not_found`, `not_uploaded`, `size_mismatch` | Start the upload of that file again. |
+| `type_not_allowed`, `file_too_large` | Send the item with `"content": { "none": "no_text" }`, so that people can find its title. |
+| Any other code | Log the entry id, `code` and `message`, and show them to the user. |
+
+## Readers
+
+- Take the readers from the source system. If you can't tell who may read an item, don't guess: ask the user.
+- If a removal or a delete comes back with an `error`, people can still read the entry. Send it again until it is saved.
+- On `base_version_mismatch`, send the whole list of readers instead of a change.
+- The warning `email_pending` isn't an error: the person has no access yet.
+- When `resendNeeded` is above `0`, send the entries that `/problems` lists as `resend_needed` again, with their whole `access`.
+- The guide has the rules for inheriting, groups and people without an account: [Readers](/developer/custom-sources#readers).
+
+**Check who can read an item.** An admin can ask why a person can or can't read an item, with `GET /connectors/{connectorId}/permissions/explain`. It needs the admin's own token with the scope `connector:read`, not the push credential. `recordId` comes from the result of the push or from `/status`, and `userId` is the person's id in PipesHub.
+
+```bash
+# PIPESHUB_URL is the address of the instance, SOURCE_ID the id in the push address
+curl -s -G "$PIPESHUB_URL/api/v1/connectors/$SOURCE_ID/permissions/explain" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  --data-urlencode "userId=$USER_ID" --data-urlencode "recordId=$RECORD_ID" | jq '{admitted, code}'
+```
+
+`admitted` is the answer and `code` the reason. Check one person who should read the item and one who shouldn't. An admin has 30 checks a minute, and anyone who isn't an admin gets `404`.
+
+## Check the result
+
+Send one item first, with the user's own address as a reader, and check it before you send the rest.
+
+1. **Stored and indexed:** ask `POST /status` for the id. You want `state` `live`, `accessState` `ok` and `indexing` `COMPLETED`. Wait between questions: indexing takes time, and [some states are final](/developer/custom-sources#check-status-and-problems).
+
+   ```bash
+   curl -s "$INGEST/status" \
+     -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+     -d '{ "items": ["note-1"] }' | jq '.results[0]'
+   ```
+
+2. **Problems:** read `GET /problems` page by page, until `hasMore` is `false`. A page can be empty before that. Entries that were refused aren't in it.
+3. **The right people:** see [Readers](#readers).
+4. **Search:** the user searches for the title in PipesHub. It can take about half a minute after `COMPLETED`.
+
+Then go through [Before you go live](/developer/custom-sources#before-you-go-live) with the user.
+
+Tell the user how many entries were saved, refused and failed to index, with the codes. Don't say it is done while entries are still waiting to be sent.
